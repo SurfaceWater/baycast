@@ -1,0 +1,537 @@
+#!/usr/bin/env python
+"""
+Script houses the abstract base class for all visualization
+"""
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+# import cmocean
+# import colorcet as cc
+from . import forcings
+from .data_sources import DataSource
+from . import config
+
+
+class Viz():
+    """
+    Abstract base class for all plotting and visualization functions
+    """
+    def __init__(self, **kwargs):
+        """
+        Abstract base class for all plotting and visualization functions
+        """
+
+    def show(self, input_path=None, colorbar=True, loc=None):
+        """
+        Function creates a nice-looking plot showing the model bathymetry and mesh,
+        good base-map for plotting things like gages/stations. Relies on model
+        geometry information from input, will attempt to load them if they don't
+        already exist as attributes.
+        
+        **Optional Inputs**
+            input_path (str) : Path to a TxBLEND input file from which to load
+                geometry information. Defaults to using self.input_template
+            colorbar (bool) : Only plots a colorbar if True
+            loc (str) : Inset location where to plot a colorbar, for options
+                see docs for mpl_toolkits.axes_grid1.inset_locator.inset_axes()
+        **Outputs**
+            Creates a nice-looking plot showing model bathymetry and mesh
+        """
+        import cmocean
+
+        if input_path is None:
+            input_path = getattr(self,'input_template',None)
+        # Make sure all required attributes have been loaded
+        if getattr(self,'bathy',None) is None:
+            self.load_bathy(input_path)
+        if getattr(self,'x',None) is None:
+            self.load_nodes(input_path)
+        if getattr(self,'triang',None) is None:
+            self.load_mesh(input_path)
+        if getattr(self,'boundaries',None) is None:
+            self.compute_boundaries()
+
+        # Generate hillshade using helper function
+        shaded = self._hillshade()
+
+        # Generate plot
+        if len(plt.get_fignums()) < 1:
+            # Create new figure axes if none are open
+            fig, ax = plt.subplots(1, 1, figsize=(10, 10), dpi=400)
+        else:
+            ax = plt.gca()  # Otherwise grab existing
+        
+        # Plot bathy
+        bth = ax.tripcolor(self.triang, self.bathy, cmap='cmo.deep_r',
+                            vmax=0, vmin=-50, shading='gouraud')
+        # Plot hillshade
+        shd = ax.tripcolor(self.triang, shaded, cmap='Greys',
+                            vmin=150, vmax=240, alpha=0.5, shading='gouraud')
+        plt.axis('scaled') # Scale axes equally
+        ax.set_facecolor('whitesmoke') # Add subtle background hue
+
+        # Plot model boundaries
+        for bound in self.boundaries:
+            ax.plot(self.x[bound], self.y[bound], '-k', linewidth=0.5, alpha=0.3)
+
+        # Generate a small colorbar inset for the bathy
+        if colorbar:
+            # Generate a small colorbar inset
+            if loc is None:
+                loc = getattr(self,'legend_loc','lower right')
+            self._inset_colorbar(ax, bth, loc)
+        return ax
+    
+    def _hillshade(self, azimuth=315, angle_altitude=45):
+        """
+        Function for computing hillshade on an unstructured mesh.
+        For nice-looking plots, layer it on top other variables with an alpha=0.5.
+        
+        Function adapted (and modified to work on an unstructured mesh) from here:
+        https://www.neonscience.org/resources/learning-hub/tutorials/create-hillshade-py
+        
+        **Inputs**
+            Simulation (obj) : TxBLEND Simulation object, must contain attributes
+                'x', 'y', 'bathy', and 'triang'
+            azimuth (float, optional) : Azimuth of the light source, in degrees
+            angle_altitude (float, optional) : Angle altitude of the light source,
+                in degrees
+        **Outputs**
+            shaded (np.ndarray) : Hillshade array of shape (1, number of nodes)
+        """
+        import matplotlib
+
+        azimuth = 360.0 - azimuth 
+
+        # Create interpolation function to get the gradient of the bathymetry
+        tri_interp = matplotlib.tri.LinearTriInterpolator(self.triang, self.bathy)
+        x, y = tri_interp.gradient(self.x-0.01, self.y+0.01)
+        # The 0.01 offsets are to avoid computing gradient exactly at the nodes, where
+        # the derivative is discontinuous. Creates slight north-west shading along boundaries
+
+        slope = np.pi/2. - np.arctan(np.sqrt(x*x + y*y))
+        aspect = np.arctan2(-x, y)
+        azimuthrad = azimuth*np.pi/180.
+        altituderad = angle_altitude*np.pi/180.
+
+        # Compute hillshade
+        shaded = np.sin(altituderad)*np.sin(slope) + \
+            np.cos(altituderad)*np.cos(slope)*np.cos((azimuthrad - np.pi/2.) - aspect)
+
+        return 255*(shaded + 1)/2
+    
+    def show_forcings(self, legend=True, save=True, display=True,
+                      legend_kwargs=dict()):
+        """
+        Function generates a three-part plot visualizing all the model
+        forcings (i.e. discharge, tides, and wind). All forcing objects
+        must have already been added to the Simulation object (e.g. add_tides)
+        
+        **Optional Inputs**
+            legend (bool) : Whether to create a legend for inflows
+            save (bool) : Whether to save figure to disk in the bay's
+                local directory
+            legend_kwargs (dict) : Any optional kwargs for the legend,
+                if applicable. For options, see matplotlib.pyplot.legend
+        **Outputs**
+            Creates a nice-looking plot showing model forcings, optionally
+            saved to disk.
+        """
+        # Create a datetime array to grab all the forcing data
+        dti = DataSource._initialize_datetime_df(self.time_begin,
+            self.time_end).tz_localize(None).index
+        # Initialize the plot
+        fig, ax = plt.subplots(3,1, figsize=(14,8), dpi=300, sharex=True)
+        fig.subplots_adjust(hspace=0.05)
+        ax[0].set_title('Forcings for %s' % self.system)
+        
+        # Show discharge
+        n = len(self.inflows)
+        colors = plt.cm.copper_r(np.linspace(0,1,n)) # Use cmap to guide colors
+        markers = ['x', '|'] # cycle through a few markers
+        for n, inflow in enumerate(self.inflows):
+            simflow = [inflow.Q(date=d) for d in dti[::24]]
+            ax[0].plot(dti[::24], simflow, color=colors[n], linewidth=2,
+                       marker=markers[n % len(markers)], markersize=6)
+        ax[0].set_yscale('log')
+        ax[0].set_ylabel('Discharge [cfs]')
+        ax[0].set_xlim([self.time_begin, self.time_end])
+        if legend:
+            # Use some defaults unless overwritten in function call
+            default_kwargs = {'loc':'upper left', 'fontsize':'xx-small'}
+            ax[0].legend([t.name for t in self.inflows],
+                         **default_kwargs|legend_kwargs)
+        ax[0].axvspan(self.time_now, self.time_end, alpha=0.05, color='k', zorder=0)
+        
+        # Show tides
+        simtide = [self.tides.wse(date=d) for d in dti[::2]]
+        ax[1].plot(dti[::2],simtide, 'k', linewidth=2)
+        ax[1].set_ylabel('Tidal Elevation [ft MSL]')
+        ax[1].set_xlim([self.time_begin, self.time_end])
+        ax[1].axvspan(self.time_now, self.time_end, alpha=0.05, color='k', zorder=0)
+        
+        # Show winds
+        simwind = [self.winds.spd(date=d) for d in dti[::3]]
+        simwdir = [self.winds.dir(date=d) for d in dti[::3]]
+        # Convert to u/v for quiver. 0deg = "from N", 90deg = "from E"
+        u = -1*np.sin(np.radians(np.array(simwdir)))
+        v = -1*np.cos(np.radians(np.array(simwdir)))
+
+        ax[2].plot(dti[::3],np.array(simwind), '-',
+                   color='tab:orange', alpha=0.6, zorder=0) # faint background line
+        ax[2].plot(dti[::3],np.array(simwind), 'ok',
+                   markersize=4, alpha=0.8, zorder=2) # just markers for quiver
+        p = ax[2].quiver(dti[::3],np.array(simwind), u, v, zorder=0, 
+                         color='k', alpha=0.8, width=0.002, scale=60) # actual quiver
+        ax[2].set_ylabel('Wind Speed [mph]')
+        ax[2].set_xlim([self.time_begin, self.time_end])
+        ax[2].set_ylim(bottom=0) # set lower y-limit to 0
+        ax[2].axvspan(self.time_now, self.time_end, alpha=0.05, color='k', zorder=0)
+
+        # Optionally save to disk
+        if save:
+            outfile = os.path.join(self._validation_dir, 'forcings.jpeg')
+            plt.savefig(outfile, bbox_inches='tight')
+        if not display:
+            plt.close('all')
+        return
+
+    def _plot_station(self, ax, x=None, y=None, lat=None, lon=None,
+                      text=None, color='r', marker='o'):
+        """
+        Helper function for displaying a gage/station location.
+        """
+        # If lat,lon are provided instead of x,y, convert to UTM
+        if x is None or y is None:
+            try:
+                import utm
+                x, y, _, _ = utm.from_latlon(lat, lon, 
+                    force_zone_number=self.UTM_zone, force_zone_letter='N') # Convert
+            except:
+                raise ValueError('Must specify either x,y (in UTM) or lat,lon.')
+        # Find nearest node to station in the mesh
+        if self.use_outflw1:
+            idx = self.nearest_check_node([x, y])
+        else:
+            idx = self.nearest_node([x, y])
+        # Plot station
+        ax.plot(x, y, marker, color=color, markeredgecolor='k')
+        # Show arrow from station to associated node
+        ax.arrow(x, y, self.x[idx]-x, self.y[idx]-y)
+        if text is not None:
+            ax.text(x, y+1000, text, fontsize='xx-small', ha='center')
+        return ax
+
+    def show_stations(self, source, IDs, ax=None, save=True, **kwargs):
+        """
+        Function for displaying a station location and the
+        corresponding cell index location.
+        
+        **Inputs**
+            source (obj) : DataSource object for the corresponding
+                agency (NOAA, USGS, WDFT)
+            IDs (list) : Station IDs as strings
+        """
+        # Find figure axes on which to plot
+        if ax is None:
+            # Create new figure axes if none are open
+            ax = self.show()
+
+        for ID in IDs:
+            # Get coordinates and plot
+            lat, lon = source.get_station_coordinates(ID)
+            # try:
+            ax = self._plot_station(ax, lat=lat, lon=lon, text=ID, **kwargs)
+            # except:
+                # print('Failed to plot station %s' % ID)
+
+        # Optionally save to disk or display plot
+        if save:
+            outfile = os.path.join(self._validation_dir, 'gage_locations.jpeg')
+            plt.savefig(outfile, bbox_inches='tight')
+        return ax
+
+    def show_interp_grid(self, output, grid, cmap=None, vmin=None,
+                         vmax=None, loc='lower right'):
+        """
+        Function plots an output from interp_to_grid
+        """
+        # Create fig
+        fig = plt.figure(figsize=(12,12), dpi=300)
+        # Show interpolated raster
+        im = plt.imshow(output, cmap=cmap, extent=grid.extent,
+                        vmax=vmax, vmin=vmin)
+        # Add domain boundaries
+        for bound in self.boundaries:
+            plt.plot(self.x[bound], self.y[bound], '-k', linewidth=1, alpha=0.5)
+
+        plt.axis('scaled') # Scale axes equally
+        ax = plt.gca()
+        ax.set_facecolor('whitesmoke') # Add subtle background hue
+
+        # Generate a small colorbar inset
+        self._inset_colorbar(ax, im, loc)
+        return ax
+
+    def _inset_colorbar(self, ax, mappable, loc='lower_right'):
+        """
+        Helper function to add an inset colorbar
+        """
+        from mpl_toolkits.axes_grid1.inset_locator import inset_axes
+        
+        # Generate a small colorbar inset
+        if 'right' in loc:
+            axins1 = inset_axes(ax, width="3%", height="20%",
+                                loc=loc, borderpad = 1)
+            cbar = plt.colorbar(mappable, cax=axins1)
+            cbar.ax.yaxis.set_ticks_position('left')
+            cbar.ax.yaxis.set_label_position('left')
+        else:
+            axins1 = inset_axes(ax, width="3%", height="20%",
+                                loc=loc, borderpad = 1)
+            cbar = plt.colorbar(mappable, cax=axins1)
+        return
+
+    def show_performance_xcov(self, save=True, display=True):
+        """
+        Generates an interpolated map of covariance everywhere
+        in the simulation domain, indicator of model quality
+        after adusting for vertical bias and lag time.
+        """
+        import colorcet as cc
+        
+        # Grab values and locations
+        input_values = self.performance_wse['peak_xcov'].to_numpy()
+        idx = self.performance_wse['idx_nearest'].to_numpy().astype(int)
+        input_locations = np.array([self.x[idx], self.y[idx]]).T
+        offsets = self.performance_wse['dist_nearest'].to_numpy()
+        if len(input_values) < 5:
+            n_nearest = len(input_values)
+        else:
+            n_nearest = 5
+
+        # Do interpolation
+        output, grid = self.interp_to_grid(
+            input_locations=input_locations,
+            input_values=input_values,
+            n_nearest=n_nearest,
+            offsets=offsets
+        )
+        
+        # Aesthetic settings
+        cmap = cc.cm.CET_I1_r
+        loc = getattr(self,'legend_loc','lower right')
+        vmax = 1
+        vmin = 0.6
+        
+        # Generate image
+        ax = self.show_interp_grid(output, grid, cmap=cmap,
+                                   vmax=vmax, vmin=vmin, loc=loc)
+        ax.scatter([x[0] for x in input_locations],
+                   [y[1] for y in input_locations], 
+                   c=np.array(input_values), vmax=vmax, vmin=vmin,
+                   cmap=cmap, edgecolors='k', zorder=2, s=80)
+        ax.set_title('Model-Observation Covariance, %s' % self.system)
+
+        # Optionally save to disk or display plot
+        outfile = os.path.join(self._validation_dir, 'Covariance.jpeg')
+        if save:
+            plt.savefig(outfile, bbox_inches='tight')
+        if not display:
+            plt.close('all')
+        return ax
+
+    def show_performance_lag(self, save=True, display=True, draw_contours=False):
+        """
+        Generates an interpolated map of lag time everywhere
+        in the simulation domain, indicates how far off in
+        time the model results likely are with respect to reality.
+        """
+        import cmocean
+
+        # Only use locations with reliable covariance
+        subset = self.performance_wse[self.performance_wse['peak_xcov']>0.6]
+        input_values = subset['time_lag'].to_numpy()/60.
+        idx = subset['idx_nearest'].to_numpy().astype(int)
+        input_locations = np.array([self.x[idx], self.y[idx]]).T
+        offsets = subset['dist_nearest'].to_numpy()
+        if len(input_values) < 5:
+            n_nearest = len(input_values)
+        else:
+            n_nearest = 5
+
+        # Do interpolation
+        output, grid = self.interp_to_grid(
+            input_locations=input_locations,
+            input_values=input_values,
+            n_nearest=n_nearest,
+            offsets=offsets
+        )
+        
+        # Following section crops the colorbar but keeps color divergence at 0
+        vmax = np.nanpercentile(output, 99.5)
+        vmin = np.nanpercentile(output, 0.5)
+        mag = max([abs(vmax), abs(vmin)])
+        per = (1 - (vmax - vmin)/(2*mag))*100
+        if abs(vmax) > abs(vmin):
+            which = 'min'
+        else:
+            which = 'max'
+        try:
+            cmap = cmocean.tools.crop_by_percent(cmocean.cm.tarn_r, per, which=which)
+        except AssertionError:
+            cmap = 'cmo.tarn_r'
+            vmax = mag
+            vmin = -1*mag
+        loc = getattr(self,'legend_loc','lower right') # Legend location
+
+        # Generate image
+        ax = self.show_interp_grid(output, grid, cmap=cmap,
+                                   vmax=vmax, vmin=vmin, loc=loc)
+        ax.scatter([x[0] for x in input_locations],
+                   [y[1] for y in input_locations], 
+                   c=np.array(input_values), vmax=mag, vmin=-1*mag,
+                   cmap='cmo.tarn_r', edgecolors='k', zorder=2, s=80)
+        ax.set_title('Estimated Model Lag Time (Hours), %s' % self.system)
+        
+        if draw_contours:
+            # Construct the target x,y grid using the domain bbox and cellsize
+            nx = int(np.ceil((grid.bbox[1]-grid.bbox[0])/grid.cellsize)+1)
+            xvect = np.linspace(grid.bbox[0],
+                                grid.bbox[0]+grid.cellsize*(nx-1), nx)
+            ny = int(np.ceil((grid.bbox[3]-grid.bbox[2])/grid.cellsize)+1)
+            yvect = np.linspace(grid.bbox[2],
+                                grid.bbox[2]+grid.cellsize*(ny-1), ny)
+            gridX, gridY = np.meshgrid(xvect, yvect)
+            CS = ax.contour(gridX, np.flipud(gridY), output,
+                np.concatenate((np.arange(-4,0,0.5),np.arange(0.5,4,0.5))),
+                colors='k', negative_linestyles='solid')
+            ax.clabel(CS, fontsize=9, inline=True)
+
+        # Optionally save to disk or display plot
+        outfile = os.path.join(self._validation_dir, 'LagTime.jpeg')
+        if save:
+            plt.savefig(outfile, bbox_inches='tight')
+        if not display:
+            plt.close('all')
+        return ax
+
+    def show_performance_bias(self, save=True, display=True):
+        """
+        Generates an interpolated map of vertical bias everywhere
+        in the simulation domain, indicates average water surface
+        elevation error in the model.
+        """
+        import cmocean
+
+        # Only use locations with reliable covariance
+        subset = self.performance_wse[self.performance_wse['datum']!='relative']
+        input_values = subset['bias'].to_numpy()*12
+        idx = subset['idx_nearest'].to_numpy().astype(int)
+        input_locations = np.array([self.x[idx], self.y[idx]]).T
+        offsets = subset['dist_nearest'].to_numpy()
+        if len(input_values) < 5:
+            n_nearest = len(input_values)
+        else:
+            n_nearest = 5
+
+        # Do interpolation
+        output, grid = self.interp_to_grid(
+            input_locations=input_locations,
+            input_values=input_values,
+            n_nearest=n_nearest,
+            offsets=offsets
+        )
+        
+        # Aesthetic settings
+        cmap = 'cmo.amp'
+        loc = getattr(self,'legend_loc','lower right')
+        vmax = None
+        vmin = 0
+
+        # Generate image
+        ax = self.show_interp_grid(output, grid, cmap=cmap,
+                                   vmax=vmax, vmin=vmin, loc=loc)
+        ax.scatter([x[0] for x in input_locations],
+                   [y[1] for y in input_locations], 
+                   c=np.array(input_values), vmax=vmax, vmin=vmin,
+                   cmap=cmap, edgecolors='k', zorder=2, s=80)
+        ax.set_title('Model-Observation Vertical Bias (Inches), %s' % self.system)
+
+        # Optionally save to disk or display plot
+        outfile = os.path.join(self._validation_dir, 'Bias.jpeg')
+        if save:
+            plt.savefig(outfile, bbox_inches='tight')
+        if not display:
+            plt.close('all')
+        return ax
+
+    def compare_current_directions(self):
+        """
+        Function plots a windrose diagram for observed and modeled currents,
+        overlaid on top of a map of the model. Requires "windrose" package.
+        """
+        import utm
+        import noaa_coops as nc
+        import windrose
+        from mpl_toolkits.axes_grid1.inset_locator import inset_axes
+
+        # Determine model bounding box
+        left, right, bottom, top = self.get_bbox(UTM=False)
+
+        # Find all tidal stations inside that bounding box
+        IDs = forcings.get_NOAA_stations_from_bbox([bottom, top], [left, right], 'currents')
+
+        # Create basemap
+        main_ax = self.show()
+
+        for ID in IDs:
+            try:
+                st = nc.Station(ID) # Connect to station
+
+                # Get station x,y coodinates in UTM from station lat,lon
+                stx, sty, _, _ = utm.from_latlon(st.lat_lon['lat'], st.lat_lon['lon'],
+                                                 force_zone_number=self.UTM_zone, force_zone_letter='N')
+                idx = self.nearest_node([stx, sty]) # Find nearest model node
+
+                # Download currents data for that station
+                cur = txblend.forcings.get_NOAA_currents(self, [ID])
+                if len(cur) < 100:
+                    continue
+                
+                # Convert from u/v to dir/speed
+                cd = (np.degrees(np.arctan2(cur[ID+'_u_avg'].to_numpy(),
+                                    cur[ID+'_v_avg'].to_numpy()))) % 360
+                cs = np.sqrt(cur[ID+'_v_avg'].to_numpy()**2 + cur[ID+'_u_avg'].to_numpy()**2)
+
+                md = (np.degrees(np.arctan2(self.output['uvel'][:,idx],
+                                            self.output['vvel'][:,idx]))) % 360
+                ms = np.sqrt(self.output['uvel'][:,idx]**2 + self.output['vvel'][:,idx]**2)
+
+                # Inset axe with size relative to main axe
+                height = 8000 # height of windrose in meters
+                cur_ax = inset_axes(
+                    main_ax,
+                    width="100%",  # size in % of bbox
+                    height="100%",  # size in % of bbox
+                    loc="center", 
+                    bbox_to_anchor=(
+                        stx - height / 2,
+                        sty - height / 2,
+                        height,
+                        height,
+                    ),
+                    bbox_transform=main_ax.transData,
+                    axes_class=windrose.WindroseAxes,
+                )
+
+                # Actually plot windrose
+                cur_ax.bar(cd, cs, normed=True, bins=1,
+                           colors='k', opening=1, nsector=16)
+                cur_ax.bar(md, ms, normed=True, bins=1, colors='r',
+                           opening=0.8, nsector=16, alpha=0.7, edgecolor='white')
+                cur_ax.axis('off')
+            except:
+                # Skip stations that fail for any reason
+                continue
+        return
