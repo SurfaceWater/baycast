@@ -162,4 +162,4 @@ cython_debug/
 #.idea/
 
 # Specific to Texas SCHISM
-*.nc # For now, block all netcdf files
+*.nc
