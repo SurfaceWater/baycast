@@ -11,6 +11,7 @@ import datetime as dt
 import os
 import glob
 import requests
+import urllib
 import noaa_coops as nc
 import dataretrieval.nwis as nwis
 from . import config
@@ -57,6 +58,9 @@ class DataSource():
                 return output
             elif variable == 'winds':
                 output = self._get_winds(**kwargs)
+                return output
+            elif variable == 'met':
+                output = self._get_met(**kwargs)
                 return output
             elif variable == 'currents':
                 output = self._get_currents(**kwargs)
@@ -899,6 +903,343 @@ class _NAM(DataSource):
         return myURL
 
 #---------------------------------------------
+# North American Mesoscale Wind Forecasts
+#---------------------------------------------
+class _GFS(DataSource):
+    """
+    Child data_source class for GFS model datasets
+    """
+    def __init__(self, simulation=None, **kwargs):
+        """
+        Initialize a GFS object
+        """
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+            
+            self.servers = [
+                r'https://thredds.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?',
+                r'https://tds.scigw.unidata.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?'
+            ]
+            
+            self.var_names = {
+                'uwind' : 'u-component_of_wind_height_above_ground',
+                'vwind' : 'v-component_of_wind_height_above_ground',
+                'stmp' : 'Temperature_surface',
+                'prmsl' : 'MSLP_Eta_model_reduction_msl',
+                'spfh' : 'Specific_humidity_height_above_ground',
+                'prate' : 'Precipitation_rate_surface',#'Precipitation_rate_surface_Mixed_intervals_Average',
+                'dlwrf' : 'Downward_Short-Wave_Radiation_Flux_surface_Mixed_intervals_Average',
+                'dswrf' : 'Downward_Long-Wave_Radp_Flux_surface_Mixed_intervals_Average'
+            }
+
+        # Initialize DataSource
+        super().__init__(simulation)
+
+    def _get_met(self,
+                 save=True,
+                 output=False,
+                 overwrite=False,
+                 **kwargs):
+        """
+        
+        """
+        basename_raw = 'met_GFS_raw_%s.nc' % self.simulation.time_now.strftime('%Y%m%d')
+        filename_raw = os.path.join(self.simulation._datadir,basename_raw)
+        
+        for idx in range(len(self.servers)):
+            try:
+                # Download file from THREDDS
+                url = self._url_constructor(idx)
+                urllib.request.urlretrieve(url, filename_raw)
+                break
+            except:
+                if self.simulation.verbose:
+                    print('Request to GFS server failed, trying next option')
+                continue
+        else:
+            raise Exception('All servers for GFS download failed')
+        
+        # Open file and reformat variables
+        met = xr.open_dataset(filename_raw)
+        met = met.rename({v: k for k, v in self.var_names.items()})
+        lat = np.tile(met['latitude'], (len(met['longitude']), 1)).transpose(1,0)
+        lon = np.tile(met['longitude'] - 360, (len(met['latitude']), 1))
+        time_name = met['uwind'].dims[0]
+        base_date = np.array([
+            int(met[time_name][0].dt.year),
+            int(met[time_name][0].dt.month),
+            int(met[time_name][0].dt.day),
+            int(met[time_name][0].dt.hour)
+        ], dtype=np.int64)
+        
+        # Reformat files to SCHISM expectations
+        met_air = self._reformat_air(met, lat, lon, base_date)
+        met_prc = self._reformat_prc(met, lat, lon, base_date)
+        met_rad = self._reformat_rad(met, lat, lon, base_date)
+        
+        if self.simulation.verbose:
+            print("Winds successfully downloaded from GFS!")
+        if save:
+            # Save to data folder
+            basename = 'sflux_{type}_1.0001.nc'
+            filename = os.path.join(self.simulation._datadir,basename)
+            
+            met_air.to_netcdf(filename.format(type='air'), unlimited_dims='time')
+            met_prc.to_netcdf(filename.format(type='prc'), unlimited_dims='time')
+            met_rad.to_netcdf(filename.format(type='rad'), unlimited_dims='time')
+
+        if output:
+            return met_air, met_prc, met_rad
+        else:
+            return
+
+    def _url_constructor(self, server_idx=0):
+        """Construct THREDDS server URL for NAM wind data"""
+        # Requests wind direction, speed for available time range at given location
+        url = self.servers[server_idx] + 'var=' + '&var='.join(self.var_names.values()) + \
+            '&north=31&west=-98&east=-86&south=25&horizStride=1&time=all&&&accept=netcdf3&addLatLon=true'
+        return fr"{url}"
+
+    def _reformat_air(self, met, lat, lon, base_date):
+        """
+        Reformats NetCDF file into the conventions expected by SCHISM.
+        This function handles the "air" file, containing wind velocity, pressure, and temperature.
+        """
+        time_name = met['uwind'].dims[0]
+
+        met_air = xr.Dataset(
+            coords={
+                'time' : ((met[time_name] - met[time_name][0]) / pd.Timedelta("1 day")).values
+            },
+            data_vars = {
+                'lon' : (['ny_grid','nx_grid'], lon),
+                'lat' : (['ny_grid','nx_grid'], lat),
+                'uwind' : (['time','ny_grid','nx_grid'], met['uwind'][:,0,:,:].values),
+                'vwind' : (['time','ny_grid','nx_grid'], met['vwind'][:,0,:,:].values),
+                'prmsl' : (['time','ny_grid','nx_grid'], met['prmsl'].values),
+                'stmp' : (['time','ny_grid','nx_grid'], met['stmp'].values),
+                'spfh' : (['time','ny_grid','nx_grid'], met['spfh'][:,0,:,:].values)
+            }
+        )
+
+        met_air['time'].attrs = {
+            'standard_name': 'time',
+            'long_name': 'time',
+            'units': 'days since {t}'.format(t=pd.to_datetime(str(met[time_name][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
+            'base_date': base_date,
+            'coverage_content_type': 'coordinate',
+            'calendar': 'standard',
+            'axis': 'T'
+        }
+        met_air['lat'].attrs = {
+            'standard_name': 'latitude',
+            'long_name': 'nodal latitude in degrees north',
+            'units': 'degrees_north',
+            'coverage_content_type': 'coordinate',
+            'axis': 'Y'
+        }
+        met_air['lon'].attrs = {
+            'standard_name': 'longitude',
+            'long_name': 'nodal longitude in degrees east',
+            'units': 'degrees_east',
+            'coverage_content_type': 'coordinate',
+            'axis': 'X'
+        }
+        met_air['uwind'].attrs = {
+            'standard_name': 'eastward_wind',
+            'long_name': 'Surface Eastward Air Velocity (10m)',
+            'units': 'm/s',
+            'coverage_content_type': 'modelResult',
+            'coordinates': 'time lat lon',
+            'type' : 'data',
+            'reference_height': '10m'
+        }
+        met_air['vwind'].attrs = {
+            'standard_name': 'northward_wind',
+            'long_name': 'Surface Northward Air Velocity (10m)',
+            'units': 'm/s',
+            'coverage_content_type': 'modelResult',
+            'coordinates': 'time lat lon',
+            'type' : 'data',
+            'reference_height': '10m'
+        }
+        met_air['prmsl'].attrs = {
+            'standard_name': 'air_pressure_at_sea_level',
+            'long_name': 'Pressure reduced to MSL',
+            'units': 'Pa',
+            'coverage_content_type': 'modelResult',
+            'coordinates': 'time lat lon',
+            'type' : 'data'
+        }
+        met_air['stmp'].attrs = {
+            'standard_name': 'air_temperature',
+            'long_name': 'Surface Air Temperature',
+            'units': 'K',
+            'coverage_content_type': 'modelResult',
+            'coordinates': 'time lat lon',
+            'type' : 'data'
+        }
+        met_air['spfh'].attrs = {
+            'standard_name': 'specific_humidity',
+            'long_name': 'Surface Specific Humidity (2m)',
+            'units': '1',
+            'coverage_content_type': 'modelResult',
+            'coordinates': 'time lat lon',
+            'type' : 'data',
+            'reference_height': '2m'
+        }
+        met_air.attrs = met.attrs
+        met_air.attrs.update({
+            'title': 'GFS Meteorology Input File for TWDB SCHISM',
+            'intitution': 'U.S. National Weather Service',
+            'source': 'GFS Forecast',
+            'creator_name': 'Kyle Wright',
+            'creator_email': 'Kyle.Wright at twdb.texas.gov',
+            'Conventions': 'CF-1.10, ACDD-1.3',
+            'summary': 'Reformatted GFS wind file for SCHISM simulation',
+            'keywords': 'meteorology, winds, model, forecast',
+            'license': 'Freely Distributed'
+        })
+        return met_air
+
+    def _reformat_prc(self, met, lat, lon, base_date):
+        """
+        Reformats NetCDF file into the conventions expected by SCHISM.
+        This function handles the "prc" file, containing precipitation flux.
+        """
+        time_name = met['prate'].dims[0]
+        
+        met_prc = xr.Dataset(
+            coords={
+                'time' : ((met[time_name] - met[time_name][0]) / pd.Timedelta("1 day")).values
+            },
+            data_vars = {
+                'lon' : (['ny_grid','nx_grid'], lon),
+                'lat' : (['ny_grid','nx_grid'], lat),
+                'prate' : (['time','ny_grid','nx_grid'], met['prate'].values)
+            }
+        )
+
+        met_prc['time'].attrs = {
+            'standard_name': 'time',
+            'long_name': 'time',
+            'units': 'days since {t}'.format(t=pd.to_datetime(str(met[time_name][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
+            'base_date': base_date,
+            'coverage_content_type': 'coordinate',
+            'calendar': 'standard',
+            'axis': 'T'
+        }
+        met_prc['lat'].attrs = {
+            'standard_name': 'latitude',
+            'long_name': 'nodal latitude in degrees north',
+            'units': 'degrees_north',
+            'coverage_content_type': 'coordinate',
+            'axis': 'Y'
+        }
+        met_prc['lon'].attrs = {
+            'standard_name': 'longitude',
+            'long_name': 'nodal longitude in degrees east',
+            'units': 'degrees_east',
+            'coverage_content_type': 'coordinate',
+            'axis': 'X'
+        }
+        met_prc['prate'].attrs = {
+            'standard_name': 'precipitation_flux',
+            'long_name': 'Surface Precipitation Rate',
+            'units': 'kg/m^2/s',
+            'coverage_content_type': 'modelResult',
+            'coordinates': 'time lat lon',
+            'type' : 'data'
+        }
+        met_prc.attrs = met.attrs
+        met_prc.attrs.update({
+            'title': 'GFS Meteorology Input File for TWDB SCHISM',
+            'intitution': 'U.S. National Weather Service',
+            'source': 'GFS Forecast',
+            'creator_name': 'Kyle Wright',
+            'creator_email': 'Kyle.Wright at twdb.texas.gov',
+            'Conventions': 'CF-1.10, ACDD-1.3',
+            'summary': 'Reformatted GFS wind file for SCHISM simulation',
+            'keywords': 'meteorology, winds, model, forecast',
+            'license': 'Freely Distributed'
+        })
+        return met_prc
+
+    def _reformat_rad(self, met, lat, lon, base_date):
+        """
+        Reformats NetCDF file into the conventions expected by SCHISM.
+        This function handles the "rad" file, containing downward radiation.
+        """
+        
+        time_name = met['dswrf'].dims[0]
+
+        met_rad = xr.Dataset(
+            coords={
+                'time' : ((met[time_name] - met[time_name][0]) / pd.Timedelta("1 day")).values
+            },
+            data_vars = {
+                'lon' : (['ny_grid','nx_grid'], lon),
+                'lat' : (['ny_grid','nx_grid'], lat),
+                'dlwrf' : (['time','ny_grid','nx_grid'], met['dlwrf'].values),
+                'dswrf' : (['time','ny_grid','nx_grid'], met['dswrf'].values)
+            }
+        )
+
+        met_rad['time'].attrs = {
+            'standard_name': 'time',
+            'long_name': 'time',
+            'units': 'days since {t}'.format(t=pd.to_datetime(str(met[time_name][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
+            'base_date': base_date,
+            'coverage_content_type': 'coordinate',
+            'calendar': 'standard',
+            'axis': 'T'
+        }
+        met_rad['lat'].attrs = {
+            'standard_name': 'latitude',
+            'long_name': 'nodal latitude in degrees north',
+            'units': 'degrees_north',
+            'coverage_content_type': 'coordinate',
+            'axis': 'Y'
+        }
+        met_rad['lon'].attrs = {
+            'standard_name': 'longitude',
+            'long_name': 'nodal longitude in degrees east',
+            'units': 'degrees_east',
+            'coverage_content_type': 'coordinate',
+            'axis': 'X'
+        }
+        met_rad['dswrf'].attrs = {
+            'standard_name': 'surface_downwelling_shortwave_flux_in_air',
+            'long_name': 'Downward Short Wave Radiation Flux',
+            'units': 'W/m^2',
+            'coverage_content_type': 'modelResult',
+            'coordinates': 'time lat lon',
+            'type' : 'data'
+        }
+        met_rad['dlwrf'].attrs = {
+            'standard_name': 'surface_downwelling_longwave_flux_in_air',
+            'long_name': 'Downward Long Wave Radiation Flux',
+            'units': 'W/m^2',
+            'coverage_content_type': 'modelResult',
+            'coordinates': 'time lat lon',
+            'type' : 'data'
+        }
+        met_rad.attrs = met.attrs
+        met_rad.attrs.update({
+            'title': 'GFS Meteorology Input File for TWDB SCHISM',
+            'intitution': 'U.S. National Weather Service',
+            'source': 'GFS Forecast',
+            'creator_name': 'Kyle Wright',
+            'creator_email': 'Kyle.Wright at twdb.texas.gov',
+            'Conventions': 'CF-1.10, ACDD-1.3',
+            'summary': 'Reformatted GFS wind file for SCHISM simulation',
+            'keywords': 'meteorology, winds, model, forecast',
+            'license': 'Freely Distributed'
+        })
+        return met_rad
+
+#---------------------------------------------
 # National Water Model Forecasts
 #---------------------------------------------
 class _NWM(DataSource):
@@ -1166,5 +1507,6 @@ class _WDFT(DataSource):
 NOAA = _NOAA()
 USGS = _USGS()
 NAM = _NAM()
+GFS = _GFS()
 NWM = _NWM()
 WDFT = _WDFT()
