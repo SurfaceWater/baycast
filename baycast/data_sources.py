@@ -1357,102 +1357,131 @@ class _NARR(DataSource):
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "air" file, containing wind velocity, pressure, and temperature.
         """
-        time_name = met['uwind'].dims[0]
+        
+        files_uwind = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_uwind*.nc'))
+        files_vwind = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_vwind*.nc'))
+        files_prmsl = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_prmsl*.nc'))
+        files_stmp = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_stmp*.nc'))
+        files_spfh = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_spfh*.nc'))
 
-        met_air = xr.Dataset(
-            coords={
-                'time' : ((met[time_name] - met[time_name][0]) / pd.Timedelta("1 day")).values
-            },
-            data_vars = {
-                'lon' : (['ny_grid','nx_grid'], lon),
-                'lat' : (['ny_grid','nx_grid'], lat),
-                'uwind' : (['time','ny_grid','nx_grid'], met['uwind'][:,0,:,:].values),
-                'vwind' : (['time','ny_grid','nx_grid'], met['vwind'][:,0,:,:].values),
-                'prmsl' : (['time','ny_grid','nx_grid'], met['prmsl'].values),
-                'stmp' : (['time','ny_grid','nx_grid'], met['stmp'].values),
-                'spfh' : (['time','ny_grid','nx_grid'], met['spfh'][:,0,:,:].values)
+        basename = 'sflux_air_3.{n}.nc'
+        filename = os.path.join(self.simulation._datadir,basename)
+
+        for n in range(len(files_uwind)):
+            met_uwind = xr.open_dataset(files_uwind[n])
+            met_vwind = xr.open_dataset(files_vwind[n])
+            met_prmsl = xr.open_dataset(files_prmsl[n])
+            met_stmp = xr.open_dataset(files_stmp[n])
+            met_spfh = xr.open_dataset(files_spfh[n])
+
+            met_air = xr.Dataset(
+                coords={
+                    'time' : ((met_uwind['time'] - met_uwind['time'][0]) / pd.Timedelta("1 day")).values
+                },
+                data_vars = {
+                    'lon' : (['ny_grid','nx_grid'], met_uwind['lon'].values),
+                    'lat' : (['ny_grid','nx_grid'], met_uwind['lat'].values),
+                    'uwind' : (['time','ny_grid','nx_grid'], met_uwind['uwnd'].values),
+                    'vwind' : (['time','ny_grid','nx_grid'], met_vwind['vwnd'].values),
+                    'prmsl' : (['time','ny_grid','nx_grid'], met_prmsl['prmsl'].values),
+                    'stmp' : (['time','ny_grid','nx_grid'], met_stmp['air'].values),
+                    'spfh' : (['time','ny_grid','nx_grid'], met_spfh['shum'].values)
+                }
+            )
+
+            base_date = np.array([
+                int(met_uwind['time'][0].dt.year),
+                int(met_uwind['time'][0].dt.month),
+                int(met_uwind['time'][0].dt.day),
+                int(met_uwind['time'][0].dt.hour)
+            ], dtype=np.int64)
+
+            met_air['time'].attrs = {
+                'standard_name': 'time',
+                'long_name': 'time',
+                'units': 'days since {t}'.format(t=pd.to_datetime(str(met_uwind['time'][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
+                'base_date': base_date,
+                'coverage_content_type': 'coordinate',
+                'calendar': 'standard',
+                'axis': 'T'
             }
-        )
+            met_air['lat'].attrs = {
+                'standard_name': 'latitude',
+                'long_name': 'nodal latitude in degrees north',
+                'units': 'degrees_north',
+                'coverage_content_type': 'coordinate',
+                'axis': 'Y'
+            }
+            met_air['lon'].attrs = {
+                'standard_name': 'longitude',
+                'long_name': 'nodal longitude in degrees east',
+                'units': 'degrees_east',
+                'coverage_content_type': 'coordinate',
+                'axis': 'X'
+            }
+            met_air['uwind'].attrs = met_uwind['uwnd'].attrs
+            met_air['uwind'].attrs.update({
+                'standard_name': 'eastward_wind',
+                'long_name': 'Surface Eastward Air Velocity (10m)',
+                'units': 'm/s',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data',
+                'reference_height': '10m'
+            })
+            met_air['vwind'].attrs = met_vwind['vwnd'].attrs
+            met_air['vwind'].attrs.update({
+                'standard_name': 'northward_wind',
+                'long_name': 'Surface Northward Air Velocity (10m)',
+                'units': 'm/s',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data',
+                'reference_height': '10m'
+            })
+            met_air['prmsl'].attrs = met_prmsl['prmsl'].attrs
+            met_air['prmsl'].attrs.update({
+                'standard_name': 'air_pressure_at_sea_level',
+                'long_name': 'Pressure reduced to MSL',
+                'units': 'Pa',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data'
+            })
+            met_air['stmp'].attrs = met_stmp['air'].attrs
+            met_air['stmp'].attrs.update({
+                'standard_name': 'air_temperature',
+                'long_name': 'Surface Air Temperature',
+                'units': 'K',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data'
+            })
+            met_air['spfh'].attrs = met_spfh['shum'].attrs
+            met_air['spfh'].attrs.update({
+                'standard_name': 'specific_humidity',
+                'long_name': 'Surface Specific Humidity (2m)',
+                'units': '1',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data',
+                'reference_height': '2m'
+            })
+            met_air.attrs = met_uwind.attrs
+            met_air.attrs.update({
+                'title': 'NARR Meteorology Input File for TWDB SCHISM',
+                'intitution': 'NOAA PSL',
+                'source': 'NARR',
+                'creator_name': 'Kyle Wright',
+                'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                'Conventions': 'CF-1.10, ACDD-1.3',
+                'summary': 'Reformatted NARR wind file for SCHISM simulation',
+                'keywords': 'meteorology, winds, model, forecast, humidity, pressure, temperature',
+                'license': 'Freely Distributed'
+            })
 
-        met_air['time'].attrs = {
-            'standard_name': 'time',
-            'long_name': 'time',
-            'units': 'days since {t}'.format(t=pd.to_datetime(str(met[time_name][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
-            'base_date': base_date,
-            'coverage_content_type': 'coordinate',
-            'calendar': 'standard',
-            'axis': 'T'
-        }
-        met_air['lat'].attrs = {
-            'standard_name': 'latitude',
-            'long_name': 'nodal latitude in degrees north',
-            'units': 'degrees_north',
-            'coverage_content_type': 'coordinate',
-            'axis': 'Y'
-        }
-        met_air['lon'].attrs = {
-            'standard_name': 'longitude',
-            'long_name': 'nodal longitude in degrees east',
-            'units': 'degrees_east',
-            'coverage_content_type': 'coordinate',
-            'axis': 'X'
-        }
-        met_air['uwind'].attrs = {
-            'standard_name': 'eastward_wind',
-            'long_name': 'Surface Eastward Air Velocity (10m)',
-            'units': 'm/s',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data',
-            'reference_height': '10m'
-        }
-        met_air['vwind'].attrs = {
-            'standard_name': 'northward_wind',
-            'long_name': 'Surface Northward Air Velocity (10m)',
-            'units': 'm/s',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data',
-            'reference_height': '10m'
-        }
-        met_air['prmsl'].attrs = {
-            'standard_name': 'air_pressure_at_sea_level',
-            'long_name': 'Pressure reduced to MSL',
-            'units': 'Pa',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data'
-        }
-        met_air['stmp'].attrs = {
-            'standard_name': 'air_temperature',
-            'long_name': 'Surface Air Temperature',
-            'units': 'K',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data'
-        }
-        met_air['spfh'].attrs = {
-            'standard_name': 'specific_humidity',
-            'long_name': 'Surface Specific Humidity (2m)',
-            'units': '1',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data',
-            'reference_height': '2m'
-        }
-        met_air.attrs = met.attrs
-        met_air.attrs.update({
-            'title': 'GFS Meteorology Input File for TWDB SCHISM',
-            'intitution': 'U.S. National Weather Service',
-            'source': 'GFS Forecast',
-            'creator_name': 'Kyle Wright',
-            'creator_email': 'Kyle.Wright at twdb.texas.gov',
-            'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS wind file for SCHISM simulation',
-            'keywords': 'meteorology, winds, model, forecast',
-            'license': 'Freely Distributed'
-        })
-        return met_air
+            met_air.to_netcdf(filename.format(n=n), unlimited_dims='time')
+        return
 
     def _reformat_prc(self):
         """
@@ -1519,19 +1548,18 @@ class _NARR(DataSource):
             })
             met_prc.attrs = met.attrs
             met_prc.attrs.update({
-                'title': 'NARR Meteorology Input File for TWDB SCHISM',
+                'title': 'NARR Rainfall Input File for TWDB SCHISM',
                 'intitution': 'NOAA PSL',
                 'source': 'NARR',
                 'creator_name': 'Kyle Wright',
                 'creator_email': 'Kyle.Wright at twdb.texas.gov',
                 'Conventions': 'CF-1.10, ACDD-1.3',
-                'summary': 'Reformatted NARR wind file for SCHISM simulation',
-                'keywords': 'meteorology, winds, model, forecast',
+                'summary': 'Reformatted NARR rainfall file for SCHISM simulation',
+                'keywords': 'meteorology, winds, model, forecast, precipitation',
                 'license': 'Freely Distributed'
             })
 
             met_prc.to_netcdf(filename.format(n=n), unlimited_dims='time')
-
         return
 
     def _reformat_rad(self):
