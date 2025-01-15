@@ -13,24 +13,15 @@ simulation_start = None # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-
 simulation_length = None # Total simulation length (str) e.g. '35 days', or None
 # If hindcast/forecast length are specified, simulation start and duration are ignored
 
-model_timestep = 300 # Model timestep, in seconds (DELT)
-iter_start_save = 4032 # Iteration at which we begin saving outputs to disk (NFRST)
-iter_between_saves = 36 # Number of timesteps between outputs that get saved to disk (NOUT)
+# model_timestep = 300 # Model timestep, in seconds (DELT)
+# iter_start_save = 4032 # Iteration at which we begin saving outputs to disk (NFRST)
+# iter_between_saves = 36 # Number of timesteps between outputs that get saved to disk (NOUT)
 
 #---------------------------------------
 # NOAA COOPS
 #---------------------------------------
-datum = 'MSL' # Options are MSL or NAVD
-units = 'english' # Options are english and metric
-
-#---------------------------------------
-# NAM Wind Forecasts
-#---------------------------------------
-# Provide base URL for THREDDS servers storing NAM data, with 'primary' as the main source
-nam_servers = {
-    'primary' : "https://thredds.ucar.edu/thredds/ncss/grid/grib/NCEP/NAM/CONUS_12km/Best?",
-    'backup' : "https://tds.scigw.unidata.ucar.edu/thredds/ncss/grid/grib/NCEP/NAM/CONUS_12km/Best?"
-}
+datum = 'NAVD' # Options are MSL or NAVD
+units = 'metric' # Options are english and metric
 
 #---------------------------------------
 # USGS NWIS

@@ -939,10 +939,24 @@ class _GFS(DataSource):
     def _get_met(self,
                  save=True,
                  output=False,
-                 overwrite=False,
                  **kwargs):
         """
-        
+        Download GFS meteorological forecast corresponding to the dates
+        of a simulation.
+
+        **Inputs**
+            save (bool) : Whether to save the downloaded meteorology data in
+                to the relevant data folder. Default True
+            output (bool) : Whether to return the meteorology data after the
+                function call. Default False.
+        **Outputs**
+            sflux_air_1.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing wind velocity, pressure, specific humidity, and
+                temperature.
+            sflux_prc_1.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing precipitation.
+            sflux_rad_1.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing downward shortwave and longwave radiation.
         """
         basename_raw = 'met_GFS_%s.nc' % self.simulation.time_now.strftime('%Y%m%d')
         filename_raw = os.path.join(self.simulation._datadir,basename_raw)
@@ -1257,7 +1271,8 @@ class _NARR(DataSource):
             self.servers = [
                 r'https://psl.noaa.gov/thredds/ncss/grid/Datasets/NARR/monolevel'
             ]
-            
+
+            # Here the variable names include the level, as that shows up in the URL
             self.var_names = {
                 'uwind' : 'uwnd.10m',
                 'vwind' : 'vwnd.10m',
@@ -1273,12 +1288,21 @@ class _NARR(DataSource):
         super().__init__(simulation)
 
     def _get_met(self,
-                 save=True,
-                 output=False,
-                 overwrite=False,
                  **kwargs):
         """
-        
+        Download NARR meteorological reanalysis corresponding to the dates
+        of a simulation.
+
+        **Inputs**
+            None expected. Data is saved by default, no outputs are returned.
+        **Outputs**
+            sflux_air_3.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing wind velocity, pressure, specific humidity, and
+                temperature.
+            sflux_prc_3.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing precipitation.
+            sflux_rad_3.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing downward shortwave and longwave radiation.
         """
         basename_raw = 'met_NARR_{var}_{n}_%s.nc' % self.simulation.time_now.strftime('%Y%m%d')
         filename_raw = os.path.join(self.simulation._datadir,basename_raw)
@@ -1321,21 +1345,13 @@ class _NARR(DataSource):
                     print('NARR download failed for variable %s and date range %s' % (var, date_range))
 
         # Reformat files to SCHISM expectations
-        met_air = self._reformat_air()
-        met_prc = self._reformat_prc()
-        met_rad = self._reformat_rad()
+        self._reformat_air()
+        self._reformat_prc()
+        self._reformat_rad()
 
         if self.simulation.verbose:
             print("Winds successfully downloaded from NARR!")
-        # if save:
-            # Save to data folder
-            # basename = 'sflux_{type}_3.{n}.nc'
-            # filename = os.path.join(self.simulation._datadir,basename)
-            
-            # met_air.to_netcdf(filename.format(type='air'), unlimited_dims='time')
-            # met_prc.to_netcdf(filename.format(type='prc'), unlimited_dims='time')
-            # met_rad.to_netcdf(filename.format(type='rad'), unlimited_dims='time')
-
+        # save is by default true, output is disabled
         return
 
     def _url_constructor(self, variable, date_range, server_idx=0):
@@ -1364,7 +1380,7 @@ class _NARR(DataSource):
         files_stmp = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_stmp*.nc'))
         files_spfh = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_spfh*.nc'))
 
-        basename = 'sflux_air_3.{n}.nc'
+        basename = 'sflux_air_3.0{n}.nc'
         filename = os.path.join(self.simulation._datadir,basename)
 
         for n in range(len(files_uwind)):
@@ -1490,7 +1506,7 @@ class _NARR(DataSource):
         """
         files_prate = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_prate*.nc'))
 
-        basename = 'sflux_prc_3.{n}.nc'
+        basename = 'sflux_prc_3.0{n}.nc'
         filename = os.path.join(self.simulation._datadir,basename)
 
         for n in range(len(files_prate)):
@@ -1571,7 +1587,7 @@ class _NARR(DataSource):
         files_dlwrf = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_dlwrf*.nc'))
         files_dswrf = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_dswrf*.nc'))
 
-        basename = 'sflux_rad_3.{n}.nc'
+        basename = 'sflux_rad_3.0{n}.nc'
         filename = os.path.join(self.simulation._datadir,basename)
 
         for n in range(len(files_dlwrf)):
@@ -1923,5 +1939,6 @@ NOAA = _NOAA()
 USGS = _USGS()
 NAM = _NAM()
 GFS = _GFS()
+NARR = _NARR()
 NWM = _NWM()
 WDFT = _WDFT()
