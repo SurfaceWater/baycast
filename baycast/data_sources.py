@@ -1540,72 +1540,91 @@ class _NARR(DataSource):
         This function handles the "rad" file, containing downward radiation.
         """
         
-        time_name = met['dswrf'].dims[0]
+        files_dlwrf = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_dlwrf*.nc'))
+        files_dswrf = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_dswrf*.nc'))
 
-        met_rad = xr.Dataset(
-            coords={
-                'time' : ((met[time_name] - met[time_name][0]) / pd.Timedelta("1 day")).values
-            },
-            data_vars = {
-                'lon' : (['ny_grid','nx_grid'], lon),
-                'lat' : (['ny_grid','nx_grid'], lat),
-                'dlwrf' : (['time','ny_grid','nx_grid'], met['dlwrf'].values),
-                'dswrf' : (['time','ny_grid','nx_grid'], met['dswrf'].values)
+        basename = 'sflux_rad_3.{n}.nc'
+        filename = os.path.join(self.simulation._datadir,basename)
+
+        for n in range(len(files_dlwrf)):
+            met_dlwrf = xr.open_dataset(files_dlwrf[n])
+            met_dswrf = xr.open_dataset(files_dswrf[n])
+
+            met_rad = xr.Dataset(
+                coords={
+                    'time' : ((met_dlwrf['time'] - met_dlwrf['time'][0]) / pd.Timedelta("1 day")).values
+                },
+                data_vars = {
+                    'lon' : (['ny_grid','nx_grid'], met_dlwrf['lon'].values),
+                    'lat' : (['ny_grid','nx_grid'], met_dlwrf['lon'].values),
+                    'dlwrf' : (['time','ny_grid','nx_grid'], met_dlwrf['dlwrf'].values),
+                    'dswrf' : (['time','ny_grid','nx_grid'], met_dswrf['dswrf'].values)
+                }
+            )
+
+            base_date = np.array([
+                int(met_dlwrf['time'][0].dt.year),
+                int(met_dlwrf['time'][0].dt.month),
+                int(met_dlwrf['time'][0].dt.day),
+                int(met_dlwrf['time'][0].dt.hour)
+            ], dtype=np.int64)
+
+            met_rad['time'].attrs = {
+                'standard_name': 'time',
+                'long_name': 'time',
+                'units': 'days since {t}'.format(t=pd.to_datetime(str(met_dlwrf['time'][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
+                'base_date': base_date,
+                'coverage_content_type': 'coordinate',
+                'calendar': 'standard',
+                'axis': 'T'
             }
-        )
+            met_rad['lat'].attrs = {
+                'standard_name': 'latitude',
+                'long_name': 'nodal latitude in degrees north',
+                'units': 'degrees_north',
+                'coverage_content_type': 'coordinate',
+                'axis': 'Y'
+            }
+            met_rad['lon'].attrs = {
+                'standard_name': 'longitude',
+                'long_name': 'nodal longitude in degrees east',
+                'units': 'degrees_east',
+                'coverage_content_type': 'coordinate',
+                'axis': 'X'
+            }
+            met_rad['dswrf'].attrs = met_dswrf['dswrf'].attrs
+            met_rad['dswrf'].attrs.update({
+                'standard_name': 'surface_downwelling_shortwave_flux_in_air',
+                'long_name': 'Downward Short Wave Radiation Flux',
+                'units': 'W/m^2',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data'
+            })
+            met_rad['dlwrf'].attrs = met_dlwrf['dlwrf'].attrs
+            met_rad['dlwrf'].attrs.update({
+                'standard_name': 'surface_downwelling_longwave_flux_in_air',
+                'long_name': 'Downward Long Wave Radiation Flux',
+                'units': 'W/m^2',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data'
+            })
+            met_rad.attrs = met_dlwrf.attrs
+            met_rad.attrs.update({
+                'title': 'NARR Radiation Input File for TWDB SCHISM',
+                'intitution': 'NOAA PSL',
+                'source': 'NARR',
+                'creator_name': 'Kyle Wright',
+                'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                'Conventions': 'CF-1.10, ACDD-1.3',
+                'summary': 'Reformatted NARR radiation file for SCHISM simulation',
+                'keywords': 'meteorology, winds, model, forecast, radiation',
+                'license': 'Freely Distributed'
+            })
 
-        met_rad['time'].attrs = {
-            'standard_name': 'time',
-            'long_name': 'time',
-            'units': 'days since {t}'.format(t=pd.to_datetime(str(met[time_name][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
-            'base_date': base_date,
-            'coverage_content_type': 'coordinate',
-            'calendar': 'standard',
-            'axis': 'T'
-        }
-        met_rad['lat'].attrs = {
-            'standard_name': 'latitude',
-            'long_name': 'nodal latitude in degrees north',
-            'units': 'degrees_north',
-            'coverage_content_type': 'coordinate',
-            'axis': 'Y'
-        }
-        met_rad['lon'].attrs = {
-            'standard_name': 'longitude',
-            'long_name': 'nodal longitude in degrees east',
-            'units': 'degrees_east',
-            'coverage_content_type': 'coordinate',
-            'axis': 'X'
-        }
-        met_rad['dswrf'].attrs = {
-            'standard_name': 'surface_downwelling_shortwave_flux_in_air',
-            'long_name': 'Downward Short Wave Radiation Flux',
-            'units': 'W/m^2',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data'
-        }
-        met_rad['dlwrf'].attrs = {
-            'standard_name': 'surface_downwelling_longwave_flux_in_air',
-            'long_name': 'Downward Long Wave Radiation Flux',
-            'units': 'W/m^2',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data'
-        }
-        met_rad.attrs = met.attrs
-        met_rad.attrs.update({
-            'title': 'GFS Meteorology Input File for TWDB SCHISM',
-            'intitution': 'U.S. National Weather Service',
-            'source': 'GFS Forecast',
-            'creator_name': 'Kyle Wright',
-            'creator_email': 'Kyle.Wright at twdb.texas.gov',
-            'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS wind file for SCHISM simulation',
-            'keywords': 'meteorology, winds, model, forecast',
-            'license': 'Freely Distributed'
-        })
-        return met_rad
+            met_rad.to_netcdf(filename.format(n=n), unlimited_dims='time')
+        return
 
 #---------------------------------------------
 # National Water Model Forecasts
