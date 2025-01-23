@@ -44,7 +44,8 @@ class DataSource():
 
         **Inputs**
             variable (str) : Environmental variable to download. Recognized options
-                include waterlevels, tidepredictions, winds, currents, and streamflow
+                include waterlevels, tidepredictions, winds, currents, streamflow,
+                meteorology, ocean, and salinity
         """
         if simulation is not None:
             self.simulation = simulation
@@ -59,8 +60,11 @@ class DataSource():
             elif variable == 'winds':
                 output = self._get_winds(**kwargs)
                 return output
-            elif variable == 'met':
+            elif variable == 'meteorology':
                 output = self._get_met(**kwargs)
+                return output
+            elif variable == 'ocean':
+                output = self._get_ocean(**kwargs)
                 return output
             elif variable == 'currents':
                 output = self._get_currents(**kwargs)
@@ -1669,6 +1673,129 @@ class _NARR(DataSource):
 
             met_rad.to_netcdf(filename.format(n=n), unlimited_dims='time')
         return
+
+#---------------------------------------------
+# HYCOM Oceanographic Model
+#---------------------------------------------
+class _HYCOM(DataSource):
+    """
+    Child data_source class for HYCOM datasets
+    """
+    def __init__(self, simulation=None, **kwargs):
+        """
+        Initialize a HYCOM object
+        """
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+            
+            self.servers = [
+                {'first':'2024-08-10',
+                 'last': '2100-01-01',
+                 'server':r'https://ncss.hycom.org/thredds/ncss/FMRC_ESPC-D-V02_all/FMRC_ESPC-D-V02_all_best.ncd?'},
+                {'first':'2018-12-04',
+                 'last':'2024-09-04',
+                 'server':r'https://ncss.hycom.org/thredds/ncss/GLBy0.08/expt_93.0?'},
+                {'first':'2018-01-01',
+                 'last':'2020-02-18',
+                 'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_93.0?'},
+                {'first':'2017-10-01',
+                 'last':'2017-12-31',
+                 'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_92.9?'},
+                {'first':'2017-06-01',
+                 'last':'2017-09-30',
+                 'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_57.7?'},
+                {'first':'2017-01-01',
+                 'last':'2017-05-31',
+                 'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_92.8?'},
+                {'first':'2016-05-01',
+                 'last':'2017-01-31',
+                 'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_57.2?'},
+                {'first':'2014-06-01',
+                 'last':'2016-04-30',
+                 'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_56.3?'},
+                {'first':'1994-01-01',
+                 'last':'2015-12-30',
+                 'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_53.X?'},
+            ]
+
+            # variable names used by HYCOM
+            self.var_names = {
+                'wse' : 'surf_el',
+                'u' : 'water_u',
+                'v' : 'water_v',
+                'temp' : 'water_temp',
+                'salinity' : 'salinity'
+            }
+
+        # Initialize DataSource
+        super().__init__(simulation)
+
+    def _get_ocean(self,
+                   **kwargs):
+        """
+        Download HYCOM oceanographic model outputs corresponding to the dates
+        of a simulation.
+
+        **Inputs**
+            None expected. Data is saved by default, no outputs are returned.
+        **Outputs**
+            {variable}_HYCOM_{date}.nc (NetCDF) : Saves a NetCDF file for each
+                variable (wse, u, v, temp, salinity) for each day of the simulation
+        """
+        basename_raw = '{var}_HYCOM_{date}.nc'
+        filename_raw = os.path.join(self.simulation._datadir,basename_raw)
+        
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        if self.simulation.simulation_mode == 'forecast':
+            end_date = self.simulation.time_now + pd.Timedelta('6 days')
+        else:
+            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+        
+        days = self._initialize_datetime_df(begin_date, end_date, freq="1D")
+        
+        for day in days.index:
+            for var in self.var_names:
+                # Download file from THREDDS
+                filename_var = filename_raw.format(var=var, date=day.strftime(%Y%m%d))
+                url = self._url_constructor(var, day)
+                try:
+                    urllib.request.urlretrieve(url, filename_var)
+                except:
+                    if self.simulation.verbose:
+                        print('HYCOM download failed for variable %s on date %s' % (var, day))
+
+        if self.simulation.verbose:
+            print("Oceanography successfully downloaded from HYCOM!")
+        # save is by default true, output is disabled
+        return
+
+    def _url_constructor(self, variable, date):
+        """
+        Construct THREDDS server URL for HYCOM ocean data
+        Can only handle one day and one variable at a time
+        """
+        base_url = r'{server}var={variable}' + \
+            '&north=31&west=-98&east=-86&south=25&disableProjSubset=on&horizStride=1' + \
+            '&time_start={day}T00%3A00%3A00Z&time_end={day}T23%3A00%3A00Z' + \
+            '&addLatLon=true&accept=netcdf'
+
+        day = pd.to_datetime(date)
+        for server in self.servers:
+            if (day >= pd.to_datetime(server['first'])) \
+                & (day <= pd.to_datetime(server['last'])):
+
+                url = base_url.format(
+                    server=server['server'],
+                    variable=self.var_names[variable],
+                    day=day.strftime('%Y-%m-%d')
+                )
+                return fr"{url}"
+        else:
+            if self.simulation.verbose:
+                print('No server available for the requested date')
+            return None
 
 #---------------------------------------------
 # National Water Model Forecasts
