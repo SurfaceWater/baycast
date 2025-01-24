@@ -5,32 +5,26 @@ Script houses the main Simulation parent class for all bays
 import os
 import sys
 import numpy as np
+import xarray as xr
 import pandas as pd
 import matplotlib.pyplot as plt
 from . import config
-from .formatting import FixedWidth
+from .formatting import SCHISM
 from .visualization import Viz
 from . import forcings
-from .data_sources import DataSource, NOAA, USGS, NAM, WDFT
+from .data_sources import DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR
 from .stats import Stats
-from .local_settings import (
-    CCBay_settings,
-    CopSA_settings,
-    Galv_settings,
-    Matag_settings,
-    Sabine_settings,
-    )
 import importlib
 import subprocess
 
 
-class Simulation(FixedWidth, Viz):
+class Simulation(SCHISM, Viz):
     """
-    Parent class for TxBLEND simulations in all bays
+    Parent class for TEXAS BAYCAST simulations in all bays
     """
     def __init__(self, **kwargs):
         """
-        Initializes a TxBLEND model setup. When setting attributes, the order 
+        Initializes a SCHISM model setup. When setting attributes, the order 
         of importance is kwargs > local settings > global config
         
         **Acceptable Keyword Arguments**
@@ -38,17 +32,10 @@ class Simulation(FixedWidth, Viz):
             forecast_length (str)
             simulation_start (str)
             simulation_length (str)
-            model_timestep (float)
-            iter_start_save (int)
-            iter_between_saves (int)
             verbose (bool)
-            bay (str)
             _parentdir (str)
             datum (str)
-            units (str)
-            nam_servers (dict)
             prefer_filtered_Q (bool)
-            txb_version (str)
             tide_settings (dict)
             wind_settings (dict)
             inflow_settings (list of dict)
@@ -58,32 +45,20 @@ class Simulation(FixedWidth, Viz):
         self.forecast_length = config.forecast_length
         self.simulation_start = config.simulation_start
         self.simulation_length = config.simulation_length
-        self.model_timestep = config.model_timestep
-        self.iter_start_save = config.iter_start_save
-        self.iter_between_saves = config.iter_between_saves
         self.verbose = config.verbose
-        self.use_outflw1 = config.use_outflw1
         self._parentdir = config._parentdir
-        self.bay = None
         
-        # If bay is provided, set local settings (might be overwritten by kwargs)
-        if 'bay' in kwargs.keys():
-            # Find local directory for that bay
-            self._localdir = os.path.join(self._parentdir,'bays',kwargs['bay'])
-            # Location of template input file
-            self.input_template = os.path.join(self._localdir,'input_template')
-
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
             setattr(self,attr,value)
 
-        super().__init__(getattr(self,'input_template',None)) # Initialize FixedWidth
+        super().__init__(getattr(self,'mesh_version',None)) # Initialize FixedWidth
         self._check_dates() # Make sense of the date information
         self._prep_datadir() # prep data directory
         self._prep_validdir() # prep validation directory
 
     def __str__(self):
-        text = "This is a TxBLEND model.\n" + \
+        text = "This is a TEXAS BAYCAST model.\n" + \
                "Simulation will run from %s to %s UTC. Simulation mode is %s." % \
                (self.time_begin, self.time_end, self.simulation_mode)
         return text
@@ -177,19 +152,7 @@ class Simulation(FixedWidth, Viz):
         Calling this function with input of False will not modify anything on disk.
         """
         # Add forcing objects to simulation attributes
-        self.add_inflows()
-        self.add_tides()
-        self.add_winds()
         
-        # Optionally update files on disk
-        if on_disk:
-            self.refresh_input() # Copy template
-            self.insert_dates() # Add date info
-            self.insert_discharge() # Add inflows
-            self.insert_tide() # Add tidal BC
-            self.insert_wind() # Add wind forcing
-            
-            self.show_forcings(save=True, display=False)
         return
 
     def postprocess(self, on_disk=True):
@@ -203,16 +166,10 @@ class Simulation(FixedWidth, Viz):
         Calling this function with input of False will not modify anything on disk.
         """
         # Load model geometry info
-        self.load_nodes()
-        self.load_mesh()
-        self.load_bathy()
-        self.compute_boundaries()
+        
         
         # Handle outputs
-        if self.use_outflw1:
-            self.load_outflw1()
-        else:
-            self.load_outputs()
+        
         
         validation_path = os.path.join(self._validation_dir, 'statistics_%s.csv' % (
             self.time_now.strftime('%Y%m%d')))
@@ -267,7 +224,7 @@ class Simulation(FixedWidth, Viz):
         del ax
         return
 
-    def get_forcings(self, local=False, overwrite=False):
+    def get_forcings(self, overwrite=False):
         """
         Bulk download all forcings at default locations.
         
@@ -278,15 +235,6 @@ class Simulation(FixedWidth, Viz):
         **Outputs**
             Saves all forcings files to disk in relevant data folder.
         """
-        if local is True:
-            USGS_IDs = self.gages()
-            NOAA_IDs_tide = [self.tide_settings['station_ID']]
-            NOAA_IDs_wind = self.wind_settings['station_ID']
-        else:
-            USGS_IDs = None
-            NOAA_IDs_tide = None
-            NOAA_IDs_wind = None
-
         NOAA.get_dataset('waterlevels', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
         NOAA.get_dataset('tidepredictions', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
         NOAA.get_dataset('winds', self, IDs=NOAA_IDs_wind, overwrite=overwrite)
@@ -1122,7 +1070,6 @@ class Simulation(FixedWidth, Viz):
             print('Found %s WDFT stations near %s for validation' % (counter, self.system))
         return successful_IDs
 
-
     def interp_to_grid(self, key=None, dataframe=None,
                        input_locations=None, input_values=None,
                        cellsize=30, n_nearest=5, power=4,
@@ -1173,81 +1120,6 @@ class Simulation(FixedWidth, Viz):
         )
         
         return output, grid
-
-
-#---------------------------------------------
-# Child classes for each bay
-#---------------------------------------------
-class CCBaySimulation(Simulation):
-    """
-    Simulation sublass for Corpus Christi Bay
-    """
-    def __init__(self, **kwargs):
-
-        super().__init__(bay='CCBay', **CCBay_settings.local_settings | kwargs)
-
-    def __str__(self):
-        text = "This is a TxBLEND model for Corpus Christi Bay.\n" + \
-               "Simulation will run from %s to %s UTC. Simulation mode is %s." % \
-               (self.time_begin, self.time_end, self.simulation_mode)
-        return text
-
-
-class CopSASimulation(Simulation):
-    """
-    Simulation sublass for Copano-San Antonio Estuaries
-    """
-    def __init__(self, **kwargs):
-
-        super().__init__(bay='CopSA', **CopSA_settings.local_settings | kwargs)
-
-    def __str__(self):
-        text = "This is a TxBLEND model for the Copano-San Antonio Estuary system.\n" + \
-               "Simulation will run from %s to %s UTC. Simulation mode is %s." % \
-               (self.time_begin, self.time_end, self.simulation_mode)
-        return text
-
-class MatagSimulation(Simulation):
-    """
-    Simulation sublass for Matagorda Bay
-    """
-    def __init__(self, **kwargs):
-        
-        super().__init__(bay='Matag', **Matag_settings.local_settings | kwargs)
-
-    def __str__(self):
-        text = "This is a TxBLEND model for Matagorda Bay.\n" + \
-               "Simulation will run from %s to %s UTC. Simulation mode is %s." % \
-               (self.time_begin, self.time_end, self.simulation_mode)
-        return text
-
-class GalvSimulation(Simulation):
-    """
-    Simulation sublass for Galveston Bay
-    """
-    def __init__(self, **kwargs):
-        
-        super().__init__(bay='Galv', **Galv_settings.local_settings | kwargs)
-    
-    def __str__(self):
-        text = "This is a TxBLEND model for Galveston Bay.\n" + \
-               "Simulation will run from %s to %s UTC. Simulation mode is %s." % \
-               (self.time_begin, self.time_end, self.simulation_mode)
-        return text
-
-class SabineSimulation(Simulation):
-    """
-    Simulation sublass for Sabine-Neches Estuary
-    """
-    def __init__(self, **kwargs):
-        
-        super().__init__(bay='Sabine', **Sabine_settings.local_settings | kwargs)
-
-    def __str__(self):
-        text = "This is a TxBLEND model for the Sabine-Neches Estuary.\n" + \
-               "Simulation will run from %s to %s UTC. Simulation mode is %s." % \
-               (self.time_begin, self.time_end, self.simulation_mode)
-        return text
 
 
 #---------------------------------------------
