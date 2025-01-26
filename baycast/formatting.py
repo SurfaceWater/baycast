@@ -27,6 +27,7 @@ class SCHISM():
         """
         return
     
+    # Input File Manipulation
     def copy_inputs(self):
         """Generate blank new input file from input_template"""
         # Copy files from model version into a new model folder
@@ -56,6 +57,7 @@ class SCHISM():
             file.write(data)
         return
 
+    # Geometry
     def compute_boundaries(self):
         """
         Function returns a nested list of nodes belonging to a boundary polygon.
@@ -172,6 +174,7 @@ class SCHISM():
 
         return idx
 
+    # Output File Manipulation
     def output_to_netcdf(self, metric=True):
         """
         Function reformats flow variables from self.output into a CF-compliant

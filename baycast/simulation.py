@@ -14,7 +14,6 @@ from .visualization import Viz
 from . import forcings
 from .data_sources import DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR
 from .stats import Stats
-import importlib
 import subprocess
 
 
@@ -77,12 +76,6 @@ class Simulation(SCHISM, Viz):
             # Make sure these produced real times
             if pd.isnull(self.time_begin) or pd.isnull(self.time_end):
                 raise Exception("Using hindcast/forecast length failed, trying other methods")
-            # Check if this includes future times
-            if time_now < self.time_end:
-                self.simulation_mode = 'forecast' # Includes future times
-            else:
-                self.simulation_mode = 'hindcast' # Entirely in the past
-            self.time_now = time_now
         except:
             # If that failed, try setting start/end dates based on simulation time/duration
             try:
@@ -93,16 +86,17 @@ class Simulation(SCHISM, Viz):
                 if pd.isnull(self.time_begin) or pd.isnull(self.time_end):
                     # If neither method of setting times worked, throw error
                     raise Exception("Start time and/or duration not specified")
-                # Check if this includes future times
-                if time_now < self.time_end:
-                    self.simulation_mode = 'forecast' # Includes future times
-                else:
-                    self.simulation_mode = 'hindcast' # Entirely in the past
-                self.time_now = time_now
             except:
                 # If neither method of setting times worked, throw error
                 raise Exception("Times incorrectly specified in settings")
-
+        
+        # Check if this includes future times
+        if time_now < self.time_end:
+            self.simulation_mode = 'forecast' # Includes future times
+        else:
+            self.simulation_mode = 'hindcast' # Entirely in the past
+        self.time_now = time_now
+        
         if self.verbose:
             print("Simulation will run from %s to %s UTC. Simulation mode is %s." % \
                   (self.time_begin, self.time_end, self.simulation_mode))
