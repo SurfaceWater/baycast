@@ -44,6 +44,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.forecast_length = config.forecast_length
         self.simulation_start = config.simulation_start
         self.simulation_length = config.simulation_length
+        self.tide_names = config.tide_names
         self.verbose = config.verbose
         self._parentdir = config._parentdir
         
@@ -239,6 +240,49 @@ class Simulation(IO_GEOM, Visualization, Validation):
         return
 
     # Data Processing
+    def get_tide_nodal(self):
+        """
+        Calculate the nodal factors for each tide species. This function
+        calls fortran functions under the scene to calculate the values
+        appropriate to the date and length of simulation
+        
+        Inputs (attributes)
+            tide_names (list) : List of names; this should be read from config file and stored in obj
+            time_begin (datetime) : Simulation start time, read from obj
+            time_end (datetime) : Sim end time, read from obj
+        Outputs
+            nodal (list) : Computed tide nodal factors
+            tear (list) : Earth equilibrium argument (in degrees)
+        """
+        tdir = os.path.join(self_parentdir,'data','FES2014','calculate_nodal')
+        ndays = (self.time_end - self.time_begin).days
+        
+        # compile the code
+        if not os.path.exists(os.path.join(tdir,'nodal_func')):
+            os.system('cd {}; ifort -o nodal_func tf_main.f90 tf_selfe.f90'.format(tdir))
+
+        # write input
+        with open('{}/tide.in'.format(tdir),'w+') as fid:
+            tide_in = '{}\n{}\n0\n'
+            fid.write(tide_in.format(
+                ndays, self.time_begin.strftime('%H %d %m %Y')))
+
+        # run the code
+        os.system('cd {}; ./nodal_func <tide.in'.format(tdir))
+
+        # read outputs
+        nodal = []
+        tear = []
+        for tname in self.tide_names:
+            lines=[i for i in open('./tide_fac.out','r').readlines() if len(i.split())==3]
+            line=[i for i in lines if i.strip().startswith(tname.upper())][0]
+            nodal.append(float(line.strip().split()[1]))
+            tear.append(float(line.strip().split()[2]))
+
+        os.system('cd {}; rm tide_fac.in tide_fac.out'.format(tdir))
+        
+        return nodal, tear
+    
     def get_forcings(self, overwrite=False):
         """
         Bulk download all forcings at default locations.
