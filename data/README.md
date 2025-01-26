@@ -1,4 +1,3 @@
-# coastal-spill
-Bays and Estuaries Oilspill Forecast Scripts
+# Directory README
 
 Empty README to be updated
