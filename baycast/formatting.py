@@ -11,7 +11,7 @@ from . import config
 from . import forcings
 from .data_sources import DataSource
 
-class SCHISM():
+class IO_GEOM():
     """
     Abstract base class housing all attributes/methods associated with reading/writing
     input or output files associates with SCHISM, as well as basic
@@ -25,8 +25,7 @@ class SCHISM():
         **Inputs**
             None yet
         """
-        return
-    
+
     # Input File Manipulation
     def copy_inputs(self):
         """Generate blank new input file from input_template"""
@@ -58,6 +57,358 @@ class SCHISM():
         return
 
     # Geometry
+    def read_gr3(self,variable='bathy'):
+        """
+        Function for reading in horizontal grid from a .gr3 file. Should work for
+        any .gr3, but optimized for hgrid.gr3. 
+        
+        Adapted from pylib
+        
+        Inputs
+            variable (str) : Variable to read
+        Outputs (attributes)
+            ne (int) : Number of elements
+            nn (int) : Number of nodes
+            x (array) : Longitude or Easting coordinates
+            y (array) : Latitude or Northing coordinates
+            dp (array) : Values at each node. If reading hgrid, these values are bathymetric bed
+                elevations (in the positive downwards convention, i.e. distance below 0)
+            i34 (array) : Indicates which elements are triangles (3) or quads (4)
+            mesh (array) : Mesh connectivity. Triangular cells have a filler value of -2 in the last column.
+            trimesh (array) : Pseudo-triangular mesh computed from actual mixed mesh
+            nob (int) : Number of open boundaries
+            nobn (array) : Number of open boundary nodes
+            iobn (nested array) : Indices of open boundary nodes
+            nlb (int) : Number of land boundaries
+            nlbn (array) : Number of land boundary node
+            ilbn (nested array) : Indices of land boundary nodes
+        """
+        # Determine which file to read
+        if variable=='bathy':
+            fname = os.path.join(self.version,'hgrid.gr3')
+        else:
+            fname = os.path.join(self.version,variable+'.gr3')
+        
+        # Read source file and break into lines
+        fid = open(fname,'r')
+        lines = fid.readlines()
+        fid.close()
+
+        # Read number of elements and nodes from header line 2
+        self.ne,self.nn = [*np.array(lines[1].split()[0:2]).astype('int')]
+        
+        # Read node coordinates and values
+        self.x,self.y,value = np.array(
+            [i.split()[1:4] for i in lines[2:(2+self.nn)]]
+        ).astype('float').T
+        
+        if variable=='bathy':
+            # Convert from "depth" format to elevation
+            self.bathy = -1*value
+        else:
+            # Save as attribute of the same name
+            exec('self.{}=value'.format(variable))
+
+        # Read mesh connectivity and determine shape of each element
+        fdata = [i.strip().split() for i in lines[(2+self.nn):(2+self.nn+self.ne)]]
+        fdata = np.array([i if len(i)==6 else [*i,'-1'] for i in fdata]).astype('int')
+        self.mesh = fdata[:,2:]-1 # Subtract 1 to correct for 0-indexing
+        self.i34 = fdata[:,1]
+        fdata = None
+        
+        # Create pseudo-triangular mesh from mixed mesh for plotting
+        fp4 = (self.i34==4)
+        self.trimesh = np.r_[self.mesh[:,:3],np.c_[self.mesh[fp4,0],self.mesh[fp4,2:]]]
+
+        # Compute number of sides (?)
+        # self.compute_side()
+        
+        # Stop reading file if there is nothing beyond the mesh
+        if len(lines) < (4+self.nn+self.ne):
+            return
+        # If there are more lines, this must be hgrid.
+        
+        # Read open boundary info
+        n = 2+self.nn+self.ne # Helper index
+        self.nob = int(lines[n].strip().split()[0])
+        n += 2 # Increment
+        self.nobn = [] # Initialize
+        self.iobn = [] # Initialize
+        # Loop through the number of open boundaries
+        for i in np.arange(self.nob):
+            self.nobn.append(int(lines[n].strip().split()[0]))
+            self.iobn.append(np.array(
+                [int(lines[n+1+k].strip().split()[0])-1 for k in np.arange(self.nobn[-1])]
+            ))
+            n += 1+self.nobn[-1] # Increment
+        # Convert to arrays
+        self.nobn = np.array(self.nobn)
+        if len(self.iobn)==1:
+            self.iobn = np.array(self.iobn, dtype='int')
+        else:
+            self.iobn = np.array(self.iobn, dtype='O')
+
+        # Read land boundary info
+        self.nlb = int(lines[n].strip().split()[0])
+        n += 2 # Increment
+        self.nlbn = [] # Initialize
+        self.ilbn = [] # Initialize
+        self.island = [] # Initialize
+        # Loop through number of land boundaries
+        for i in np.arange(self.nlb):
+            sline = lines[n].split('=')[0].split()
+            self.nlbn.append(int(sline[0]))
+            self.ilbn.append(np.array(
+                [int(lines[n+1+k].strip().split()[0])-1 for k in np.arange(self.nlbn[-1])]
+            ))
+            n += 1+self.nlbn[-1] # Increment
+            # Add boundary type info
+            ibtype = 0
+            if len(sline)==2:
+                ibtype = int(sline[1])
+            if self.ilbn[-1][0]==self.ilbn[-1][-1]:
+                ibtype = 1
+            self.island.append(ibtype)
+        # Convert to arrays
+        self.island = np.array(self.island)
+        self.nlbn = np.array(self.nlbn)
+        if len(self.ilbn)==1:
+            self.ilbn = np.array(self.ilbn,dtype='int')
+        else:
+            self.ilbn = np.array(self.ilbn,dtype='O')
+        
+        return
+    
+    def read_vgrid(self):
+        """
+        Function for reading in vertical grid from a vgrid.in file.
+        
+        Adapted from pylib
+        
+        Inputs
+            None, finds appropriate file corresponding to mesh version
+        Outputs (attributes)
+            nn (int) : Number of nodes
+            nvrt (int) : Number of vertical layers
+            kbp (int array) : Appears to indicate number of artificial "layers"
+            sigma (float array) : Vertical mesh coordinates, normalized to the
+                range [0,-1], where -1 is the bed elevation and 0 is the wse
+        """
+        fname = os.path.join(self.version,'vgrid.in')
+        # Read source file and break into lines
+        fid = open(fname,'r')
+        lines = fid.readlines()
+        fid.close()
+
+        # First number indicates whether this an LSC^2 grid (1) or a sigma grid (2)
+        # Function assumes an LSC^2 grid
+        # self.ivcor = int(lines[0].strip().split()[0])
+
+        # Number of vertical layers:
+        self.nvrt = int(lines[1].strip().split()[0])
+
+        # Mesh data begins after line 2
+        lines = lines[2:]
+        sline = np.array(lines[0].split()).astype('int')
+        self.kbp = sline-1
+        self.nn = len(sline) # Number of nodes
+        # Actual vertical mesh information:
+        self.sigma = np.array([i.split()[1:] for i in lines[1:]]).T.astype('float')
+        # Set fill values to -1
+        self.sigma[self.sigma<-1] = -1
+
+        return
+
+    def compute_zcor(self, wse=0):
+        """
+        Function to compute the z-coordinat of each 3D node from the vertical
+        sigma grid and bathymetry/water surface elevation information.
+        
+        Adapted from pylib
+        
+        Inputs
+            wse (float or array) : Water surface elevation
+        Outputs
+            zcor (float array) : Z-coordinate of each node in the 3D mesh
+        """
+        if getattr(self,'bathy',None) is None:
+            self.read_gr3('bathy')
+        if getattr(self,'sigma',None) is None:
+            self.read_vgrid() 
+        if not hasattr(wse,'__len__'):
+            wse = np.ones(self.nn)*wse
+
+        # thickness of water column
+        depth = wse - self.bathy
+        depth[depth<0] = 0
+
+        # Scale by sigma grid and offset by wse
+        zcor = depth[:,None]*self.sigma + wse[:,None]
+        if all(wse==0):
+            self.z0 = zcor
+        return zcor
+    
+    def elem2tri(self, data):
+        """
+        Take an element-centered data array and transform it to align with pseudo-triangular mesh
+        """
+        return np.r_[data, data[self.i34==4]]
+    
+    def tri2elem(self, data):
+        """
+        Take a pseudo-triangular-element-centered data array and transform it to align with actual mesh
+        Note that this is currently done in the "simple" way; data from the second triangle inside each
+        quad is ignored.
+        """
+        quad_count = sum(self.i34==4)
+        return data[:-1*quad_count]
+    
+    def compute_side(self):
+        """
+        Compute 'side' information of schism's hgrid. Not entirely clear what that means.
+        Adapted from pylib, appears to be needed for setting dimensions of netcdf files
+        """
+        # Find triangular elements
+        fp3 = (self.i34==3)
+        # For all triangles, copy last index to first index
+        self.mesh[fp3,-1] = self.mesh[fp3,0] # Why is modifying the raw attribute necessary?
+        
+        # Initialize
+        sis = []
+        sie = []
+        
+        # Do some clever reorganization of indices
+        for i in np.arange(4):
+            sis.append(np.c_[self.mesh[:,(i+1)%4],
+                             self.mesh[:,(i+2)%4]])
+            sie.append(np.arange(self.ne))
+        sie = np.array(sie).T.ravel()
+        sis = np.array(sis).transpose([1,0,2]).reshape([len(sie),2])
+        fpn = np.diff(sis,axis=1)[:,0]
+        sis = sis[fpn!=0]
+        sie = sie[fpn!=0]
+        
+        self.mesh[fp3,-1] = -2 # Reset back to -2
+
+        # Sort sides
+        usis = np.sort(sis,axis=1).T
+        usis,sind,sindr = np.unique(usis[0]+1j*usis[1],
+                                    return_index=True,
+                                    return_inverse=True)
+        self.ns = len(sind)
+        return
+
+    def get_bbox(self, UTM=True, buffer=0):
+        """
+        Helper function returns the model bounding box, in the format
+        [left, right, bottom, top]
+        """
+        import utm
+        
+        # Determine bounding box including buffer
+        if UTM:
+            left = min(self.x)-buffer
+            right = max(self.x)+buffer
+            bottom = min(self.y)-buffer
+            top = max(self.y)+buffer
+        else:
+            # Convert to lat/lon
+            bottom, left = utm.to_latlon(min(self.x)-buffer, min(self.y)-buffer,
+                                         self.UTM_zone, northern=True)
+            top, right = utm.to_latlon(max(self.x)+buffer, max(self.y)+buffer,
+                                       self.UTM_zone, northern=True)
+        return left, right, bottom, top
+
+    def interp_from_grid(self, variable, coordinates, time_ind=-1):
+        """
+        Function for linearly interpolating outputs at any locations inside the model domain
+        
+        **Inputs**
+            variable (str) : Name of data variable for interpolation. Current acceptable
+                options are 'bathy', 'wse', 'depth', 'vel', 'uvel', 'vvel'
+            coordinates (list or tuple) : Coordinates at which to interpolate;
+                accepts single (x,y) or many [(x1,y1),(x2,y2)]
+            time_ind (int) : Optionally specify time index at which to grab data,
+                only used if variable is a time-series. Defaults to last index.
+        **Outputs**
+            values (np.ndarray) : Array of interpolated values, same length as coordinates
+        """
+        import matplotlib
+        
+        # Grab relevant data variable at specified time
+        if variable == 'bathy':
+            data = self.bathy
+        else:
+            data = self.output[variable][time_ind,:]
+        
+        # Build interpolation function
+        tri_interp = matplotlib.tri.LinearTriInterpolator(self.triang, data)
+        
+        # Process coordinate information
+        try:
+            # This will work if more than one coordinate is provided
+            x = np.array([c[0] for c in coordinates])
+            y = np.array([c[1] for c in coordinates])
+        except TypeError:
+            # Otherwise, this is just a single coordinate
+            x = coordinates[0]
+            y = coordinates[1]
+
+        # Interpolate
+        values = tri_interp(x, y)
+        return values
+
+    def interp_to_grid(self, key=None, dataframe=None,
+                       input_locations=None, input_values=None,
+                       cellsize=30, n_nearest=5, power=4,
+                       offsets=None, buffer=1):
+        """
+        Simple wrapper function that applies inverse-path-distance-weighted
+        interpolation to a txblend model geometry
+        """
+        import ipdw
+
+        # Check for domain topology information
+        if getattr(self,'boundaries',None) is None:
+            self.load_mesh()
+            self.load_boundaries()
+
+        # Reformat geometry a bit
+        boundary = np.array([self.x[self.boundaries[0]],
+                             self.y[self.boundaries[0]]]).T[:-1]
+        holes = [np.array([self.x[bound], self.y[bound]]).T for bound in self.boundaries[1:]]
+
+        # Create a raster interpolation object
+        grid = ipdw.Gridded(cellsize, boundary, holes)
+
+        # If key is provided, look for locations/values in performance raster
+        if key is not None:
+            # Default to self.stats.df if not provided
+            if dataframe is None:
+                dataframe = self.stats.df
+
+            # Values, locations, and offsets included
+            input_values = dataframe[key].to_numpy()
+            idx = dataframe['idx_nearest'].to_numpy().astype(int)
+            input_locations = np.array([self.x[idx], self.y[idx]]).T
+            try:
+                offsets = dataframe['dist_nearest'].to_numpy()
+            except:
+                pass
+        
+        # Perform interpolation
+        output = grid.interpolate(
+            input_locations,
+            input_values,
+            n_nearest=n_nearest,
+            power=power,
+            offsets=offsets, 
+            buffer=1, 
+            allow_outside=True
+        )
+        
+        return output, grid
+    
     def compute_boundaries(self):
         """
         Function returns a nested list of nodes belonging to a boundary polygon.

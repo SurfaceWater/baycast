@@ -13,7 +13,7 @@ from .data_sources import DataSource
 from . import config
 
 
-class Viz():
+class Visualization():
     """
     Abstract base class for all plotting and visualization functions
     """
