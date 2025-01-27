@@ -6,6 +6,7 @@ import os
 #---------------------------------------
 # Miscellaneous Details
 #---------------------------------------
+_simdir = 'run270b'
 _parentdir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 verbose = False
 
@@ -15,9 +16,9 @@ verbose = False
 # Can either specify BOTH hindcast and forecast length OR BOTH start time and duration
 hindcast_length = '30 days' # Simulation hindcast days (str) e.g. '30 days' (past 30 days), or None
 forecast_length = '5 days' # Simulation forecast days (str) e.g. '5 days' (today + next 4 days), or None
-simulation_start = None # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
-simulation_length = None # Total simulation length (str) e.g. '35 days', or None
-# If hindcast/forecast length are specified, simulation start and duration are ignored
+start_time = None # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
+duration = None # Total simulation length (str) e.g. '35 days', or None
+# If start/duration are both specified, default hindcast/forecast length are ignored
 
 #---------------------------------------
 # Environmental
