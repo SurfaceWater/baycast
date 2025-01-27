@@ -17,7 +17,7 @@ class Visualization():
     """
     Abstract base class for all plotting and visualization functions
     """
-    def __init__(self, **kwargs):
+    def __init__(self):
         """
         Abstract base class for all plotting and visualization functions
         """
@@ -101,38 +101,48 @@ class Visualization():
         https://www.neonscience.org/resources/learning-hub/tutorials/create-hillshade-py
         
         **Inputs**
-            Simulation (obj) : TxBLEND Simulation object, must contain attributes
-                'x', 'y', 'bathy', and 'triang'
+            Simulation (obj) : Simulation object; bathy gr3 must be loaded.
             azimuth (float, optional) : Azimuth of the light source, in degrees
             angle_altitude (float, optional) : Angle altitude of the light source,
                 in degrees
         **Outputs**
             shaded (np.ndarray) : Hillshade array of shape (1, number of nodes)
         """
-        azimuth = 360.0 - azimuth 
+        azimuth = 360-azimuth+90
+
+        # Corrects for vertical-to-horizontal scale difference and adds ledge to land boundaries
+        modified_bathy = self.bathy*1e-5
+        for bound in self.ilbn:
+            modified_bathy[bound] = 1e-5
 
         # Create interpolation function to get the gradient of the bathymetry
         triang = matplotlib.tri.Triangulation(self.x, self.y, self.trimesh)
-        tri_interp = matplotlib.tri.LinearTriInterpolator(triang, self.bathy)
+        tri_interp = matplotlib.tri.LinearTriInterpolator(triang, modified_bathy)
 
         # Find centroid coordinates of the elements
-        ele_x = (mod.x[mod.trimesh[:,0]] + mod.x[mod.trimesh[:,1]] + mod.x[mod.trimesh[:,2]])/3
-        ele_y = (mod.y[mod.trimesh[:,0]] + mod.y[mod.trimesh[:,1]] + mod.y[mod.trimesh[:,2]])/3
+        ele_x = (self.x[self.trimesh[:,0]] + self.x[self.trimesh[:,1]] + self.x[self.trimesh[:,2]])/3
+        ele_y = (self.y[self.trimesh[:,0]] + self.y[self.trimesh[:,1]] + self.y[self.trimesh[:,2]])/3
 
         # Compute gradient in each element
-        x, y = tri_interp.gradient(ele_x, ele_y)
-        
-        # Hillshade variables
-        slope = np.pi/2. - np.arctan(np.sqrt(x*x + y*y))
-        aspect = np.arctan2(-x, y)
-        azimuthrad = azimuth*np.pi/180.
-        altituderad = angle_altitude*np.pi/180.
+        dzdx, dzdy = tri_interp.gradient(ele_x, ele_y)
+        slope = np.arctan(np.sqrt(dzdx**2 + dzdy**2))
+
+        # Determine aspect, with several conditionals
+        aspect = np.zeros_like(dzdx)
+        aspect[dzdx!=0] = np.arctan2(dzdy, -dzdx)[dzdx!=0]
+        aspect[aspect<0] += 2*np.pi
+        aspect[(dzdx==0)&(dzdy>0)] = np.pi/2
+        aspect[(dzdx==0)&(dzdy<0)] = np.pi*2 - np.pi/2
+
+        # Other variables
+        azimuthrad = azimuth*np.pi/180
+        altituderad = angle_altitude*np.pi/180
 
         # Compute hillshade
-        shaded = np.sin(altituderad)*np.sin(slope) + \
-            np.cos(altituderad)*np.cos(slope)*np.cos((azimuthrad - np.pi/2.) - aspect)
+        shaded = ((np.cos(altituderad)*np.cos(slope)) + \
+            (np.sin(altituderad)*np.sin(slope)*np.cos(azimuthrad - aspect)))
 
-        return 255*(shaded + 1)/2
+        return shaded
     
     def show_forcings(self, legend=True, save=True, display=True,
                       legend_kwargs=dict()):

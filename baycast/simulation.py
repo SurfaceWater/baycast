@@ -29,10 +29,11 @@ class Simulation(IO_GEOM, Visualization, Validation):
         **Acceptable Keyword Arguments**
             hindcast_length (str)
             forecast_length (str)
-            simulation_start (str)
-            simulation_length (str)
+            start_time (str)
+            duration (str)
             verbose (bool)
             _parentdir (str)
+            _simdir (str)
             datum (str)
             prefer_filtered_Q (bool)
             tide_settings (dict)
@@ -42,19 +43,24 @@ class Simulation(IO_GEOM, Visualization, Validation):
         # First, set defaults from config (might be overwritten by local settings or kwargs)
         self.hindcast_length = config.hindcast_length
         self.forecast_length = config.forecast_length
-        self.simulation_start = config.simulation_start
-        self.simulation_length = config.simulation_length
+        self.start_time = config.start_time
+        self.duration = config.duration
         self.tide_names = config.tide_names
         self.verbose = config.verbose
         self._parentdir = config._parentdir
+        self._simdir = config._simdir
         
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
             setattr(self,attr,value)
 
-        super().__init__(getattr(self,'mesh_version',None)) # Initialize FixedWidth
+        # Initialize abstract subclasses
+        # super().__init__() # Doesn't work for multiple inheritance
+        IO_GEOM.__init__(self)
+        Visualization.__init__(self)
+        Validation.__init__(self)
+        
         self._check_dates() # Make sense of the date information
-        # self._prep_datadir() # prep data directory
         # self._prep_validdir() # prep validation directory
 
     def __str__(self):
@@ -70,23 +76,24 @@ class Simulation(IO_GEOM, Visualization, Validation):
         """
         # Get current time
         time_now = pd.to_datetime('now', utc=True)
-        # Assuming hindcast/forecast length have been specified, get simulation start/end dates
+        # Check to see if start/duration times have been specified, get simulation start/end dates
         try:
-            self.time_begin = time_now.normalize() - pd.Timedelta(self.hindcast_length)
-            self.time_end = time_now.normalize() + pd.Timedelta(self.forecast_length)
+            self.time_begin = pd.to_datetime(self.start_time,
+                                             format='%Y-%m-%d %H:%M:%S', utc=True)
+            self.time_end = self.time_begin + pd.Timedelta(self.duration)
+            
             # Make sure these produced real times
             if pd.isnull(self.time_begin) or pd.isnull(self.time_end):
-                raise Exception("Using hindcast/forecast length failed, trying other methods")
+                raise Exception("Start time and/or duration not specified, trying other methods")
         except:
-            # If that failed, try setting start/end dates based on simulation time/duration
+            # If that failed, try default hindcast/forecast length
             try:
-                self.time_begin = pd.to_datetime(self.simulation_start,
-                                                 format='%Y-%m-%d %H:%M:%S', utc=True)
-                self.time_end = self.time_begin + pd.Timedelta(self.simulation_length)
+                self.time_begin = time_now.normalize() - pd.Timedelta(self.hindcast_length)
+                self.time_end = time_now.normalize() + pd.Timedelta(self.forecast_length)
                 # Make sure these produced real times
                 if pd.isnull(self.time_begin) or pd.isnull(self.time_end):
                     # If neither method of setting times worked, throw error
-                    raise Exception("Start time and/or duration not specified")
+                    raise Exception("Hindcast/forecast length invalid")
             except:
                 # If neither method of setting times worked, throw error
                 raise Exception("Times incorrectly specified in settings")
@@ -103,18 +110,6 @@ class Simulation(IO_GEOM, Visualization, Validation):
                   (self.time_begin, self.time_end, self.simulation_mode))
         return
     
-    def _prep_datadir(self):
-        """
-        Creates forcings folder corresponding to simulation start/end dates.
-        This folder will store all downloaded forcing information. Method
-        called when Simulation object is initialized.
-        """
-        basename = 'forcings_%s_%s' % (self.time_begin.strftime('%Y%m%d'),
-                                       self.time_end.strftime('%Y%m%d'))
-        self._datadir = os.path.join(config._datadir,basename)
-        os.makedirs(self._datadir, exist_ok=True)
-        return
-
     def _prep_validdir(self):
         """
         Creates validation folder corresponding to simulation dates. This

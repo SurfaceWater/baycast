@@ -1645,7 +1645,7 @@ class _HYCOM(DataSource):
         for day in days.index:
             for var in self.var_names:
                 # Download file from THREDDS
-                filename_var = filename_raw.format(var=var, date=day.strftime(%Y%m%d))
+                filename_var = filename_raw.format(var=var, date=day.strftime('%Y%m%d'))
                 url = self._url_constructor(var, day)
                 try:
                     urllib.request.urlretrieve(url, filename_var)

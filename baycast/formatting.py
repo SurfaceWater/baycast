@@ -17,14 +17,14 @@ class IO_GEOM():
     input or output files associates with SCHISM, as well as basic
     model/mesh geometry
     """
-    def __init__(self,
-                 mesh_version=None):
+    def __init__(self):
         """
         Initializes a SCHISM object
         
         **Inputs**
             None yet
         """
+        self._simdir = config._simdir
 
     # Input File Manipulation
     def copy_inputs(self):
@@ -85,9 +85,9 @@ class IO_GEOM():
         """
         # Determine which file to read
         if variable=='bathy':
-            fname = os.path.join(self.version,'hgrid.gr3')
+            fname = os.path.join(self._simdir,'hgrid.gr3')
         else:
-            fname = os.path.join(self.version,variable+'.gr3')
+            fname = os.path.join(self._simdir,variable+'.gr3')
         
         # Read source file and break into lines
         fid = open(fname,'r')
@@ -176,7 +176,6 @@ class IO_GEOM():
             self.ilbn = np.array(self.ilbn,dtype='int')
         else:
             self.ilbn = np.array(self.ilbn,dtype='O')
-        
         return
     
     def read_vgrid(self):
@@ -194,7 +193,7 @@ class IO_GEOM():
             sigma (float array) : Vertical mesh coordinates, normalized to the
                 range [0,-1], where -1 is the bed elevation and 0 is the wse
         """
-        fname = os.path.join(self.version,'vgrid.in')
+        fname = os.path.join(self._simdir,'vgrid.in')
         # Read source file and break into lines
         fid = open(fname,'r')
         lines = fid.readlines()
