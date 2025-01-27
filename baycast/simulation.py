@@ -54,7 +54,12 @@ class Simulation(IO_GEOM, Visualization, Validation):
         for attr, value in kwargs.items():
             setattr(self,attr,value)
 
-        super().__init__(getattr(self,'mesh_version',None)) # Initialize FixedWidth
+        # Initialize abstract subclasses
+        # super().__init__() # Doesn't work for multiple inheritance
+        IO_GEOM.__init__(self)
+        Visualization.__init__(self)
+        Validation.__init__(self)
+        
         self._check_dates() # Make sense of the date information
         # self._prep_validdir() # prep validation directory
 
