@@ -4,11 +4,12 @@ Script houses global settings for daily simulations.
 """
 import os
 #---------------------------------------
-# Miscellaneous Details
+# Miscellaneous
 #---------------------------------------
 _simdir = 'run270b'
 _parentdir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 verbose = False
+SED = False
 
 #----------------------------------------
 # Timekeeping
