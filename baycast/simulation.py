@@ -246,10 +246,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
         calls fortran functions under the scene to calculate the values
         appropriate to the date and length of simulation
         
-        Inputs (attributes)
-            tide_names (list) : List of names; this should be read from config file and stored in obj
-            time_begin (datetime) : Simulation start time, read from obj
-            time_end (datetime) : Sim end time, read from obj
+        Inputs
+            None
         Outputs
             nodal (list) : Computed tide nodal factors
             tear (list) : Earth equilibrium argument (in degrees)
@@ -282,7 +280,28 @@ class Simulation(IO_GEOM, Visualization, Validation):
         os.system('cd {}; rm tide_fac.in tide_fac.out'.format(tdir))
         
         return nodal, tear
-    
+
+    def get_tide_const(self):
+        """
+        Read global constants for relevant tidal species to prepare bctides.in
+        
+        Inputs
+            None
+        Outputs:
+            amp (list) : Amplitude constants for each tide species
+            freq (list) : Angular frequency of each tide species
+        """
+        tc = np.load(os.path.join(self._parentdir,'data','FES2014','tide_fac_const.npz'))
+
+        amp = []
+        freq = []
+        for ti in self.tide_names:
+            ind = np.nonzero(tc['name']==ti)[0]
+            amp.append(tc['amp'][ind][0])
+            freq.append(tc['freq'][ind][0])
+
+        return amp, freq
+
     def get_forcings(self, overwrite=False):
         """
         Bulk download all forcings at default locations.
