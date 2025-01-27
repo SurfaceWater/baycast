@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """
-Python scripts for downloading forcing data for model boundary conditions.
-Includes functions for downloading streamflow, tidal, and meteorological
-hindcasts and forecasts.
+Python scripts for downloading environmental data for inputs/validation.
+Includes functions for downloading streamflow, tidal, meteorological data,
+and oceanographic data.
 """
 import numpy as np
 import pandas as pd
@@ -44,7 +44,8 @@ class DataSource():
 
         **Inputs**
             variable (str) : Environmental variable to download. Recognized options
-                include waterlevels, tidepredictions, winds, currents, and streamflow
+                include waterlevels, tidepredictions, winds, currents, streamflow,
+                meteorology, ocean, and salinity
         """
         if simulation is not None:
             self.simulation = simulation
@@ -59,8 +60,11 @@ class DataSource():
             elif variable == 'winds':
                 output = self._get_winds(**kwargs)
                 return output
-            elif variable == 'met':
+            elif variable == 'meteorology':
                 output = self._get_met(**kwargs)
+                return output
+            elif variable == 'ocean':
+                output = self._get_ocean(**kwargs)
                 return output
             elif variable == 'currents':
                 output = self._get_currents(**kwargs)
@@ -102,6 +106,14 @@ class DataSource():
             # Data already exists in that dataframe, ignore
             pass
         return old_df
+    
+    @staticmethod
+    def _to_float(d, epoch):
+        """
+        Helper function to convert datetimes to float epoch for interpolation functions
+        """
+        seconds = (d.tz_localize(None) - epoch.tz_localize(None)).total_seconds()
+        return np.array([float(t) for t in seconds])
 
 #---------------------------------------------
 # NOAA Stations
@@ -135,7 +147,7 @@ class _NOAA(DataSource):
         return st.lat_lon['lat'], st.lat_lon['lon']
 
     def _get_waterlevels(self,
-                         IDs=None,
+                         IDs,
                          save=True,
                          output=False,
                          overwrite=False,
@@ -144,12 +156,11 @@ class _NOAA(DataSource):
                          **kwargs):
         """
         For a list of NOAA station IDs, download water levels corresponding
-        to date range for a given txblend Simulation object.
+        to date range for a given Simulation object.
 
         **Inputs**
             IDs (list of str) : List of NOAA tide station IDs from
-                which to download data. If None are given, defaults to
-                all of the tide stations used for daily simulations.
+                which to download data.
             save (bool) : Whether to save the downloaded tide data in
                 .csv format to the relevant data folder. Default True
             output (bool) : Whether to return the tide data after the
@@ -165,11 +176,6 @@ class _NOAA(DataSource):
             waterlevels (pandas.Dataframe) : Tidal water surface elevation
                 observations. Only returned if output flag is True.
         """
-        # If ID list not provided, grab default list from datadir
-        if IDs is None:
-            NOAA_stations = pd.read_csv(os.path.join(config._datadir,'Stations_NOAA.csv'))
-            IDs = [str(ID) for ID in NOAA_stations['ID'].tolist()]
-
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
@@ -233,9 +239,9 @@ class _NOAA(DataSource):
             print(waterlevels.head())
         if save:
             # Save to data folder
-            basename = 'wse_NOAA_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+            basename = 'NOAA_wse_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._datadir,basename)
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 waterlevels.to_csv(filename, index_label='datetime')
             else:
@@ -246,19 +252,18 @@ class _NOAA(DataSource):
             return
 
     def _get_tidepredictions(self,
-                             IDs=None,
+                             IDs,
                              save=True,
                              output=False,
                              overwrite=False,
                              **kwargs):
         """
         For a list of NOAA station IDs, download tide predictions corresponding
-        to date range for a given txblend Simulation object.
+        to date range for a given Simulation object.
 
         **Inputs**
             IDs (list of str) : List of NOAA tide station IDs from
-                which to download data. If None are given, defaults to
-                all of the tide stations used for daily simulations.
+                which to download data.
             save (bool) : Whether to save the downloaded tide data in
                 .csv format to the relevant data folder. Default True
             output (bool) : Whether to return the tide data after the
@@ -269,11 +274,6 @@ class _NOAA(DataSource):
             tidepred (pandas.Dataframe) : Tidal water surface elevation
                 prediction. Only returned if output flag is True.
         """
-        # If ID list not provided, grab default list from datadir
-        if IDs is None:
-            NOAA_stations = pd.read_csv(os.path.join(config._datadir,'Stations_NOAA.csv'))
-            IDs = [str(ID) for ID in NOAA_stations['ID'].tolist()]
-
         # Date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
         end_date = self.simulation.time_end + pd.Timedelta('1 day')
@@ -308,9 +308,9 @@ class _NOAA(DataSource):
             print(tidepred.head())
         if save:
             # Save to data folder
-            basename = 'pred_NOAA_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+            basename = 'NOAA_pred_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._datadir,basename)
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 tidepred.to_csv(filename, index_label='datetime')
             else:
@@ -321,19 +321,18 @@ class _NOAA(DataSource):
             return
 
     def _get_winds(self,
-                   IDs=None,
+                   IDs,
                    save=True,
                    output=False,
                    overwrite=False,
                    **kwargs):
         """
         For a list of NOAA station IDs, download wind observations corresponding
-        to date range for a given txblend Simulation object.
+        to date range for a given Simulation object.
 
         **Inputs**
             IDs (list of str) : List of NOAA wind station IDs from
-                which to download data. If None are given, defaults to
-                all of the wind stations used for daily simulations.
+                which to download data.
             save (bool) : Whether to save the downloaded wind data in
                 .csv format to the relevant data folder. Default True
             output (bool) : Whether to return the wind data after the
@@ -344,11 +343,6 @@ class _NOAA(DataSource):
             winds (pandas.Dataframe) : Wind velocity data in the (x,y)
                 directions. Only returned if output flag is True.
         """
-        # If ID list not provided, grab default list from datadir
-        if IDs is None:
-            NOAA_stations = pd.read_csv(os.path.join(config._datadir,'Stations_NOAA.csv'))
-            IDs = [str(ID) for ID in NOAA_stations['ID'].tolist()]
-
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
@@ -384,9 +378,9 @@ class _NOAA(DataSource):
             print(winds.head())
         if save:
             # Save to data folder
-            basename = 'wind_NOAA_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+            basename = 'NOAA_wind_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._datadir,basename)
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 winds.to_csv(filename, index_label='datetime')
             else:
@@ -405,7 +399,7 @@ class _NOAA(DataSource):
                       **kwargs):
         """
         For a list of NOAA station IDs, download observed currents corresponding
-        to date range for a given txblend Simulation object.
+        to date range for a given Simulation object.
 
         **Inputs**
             IDs (list of str) : List of NOAA currents station IDs from
@@ -506,9 +500,9 @@ class _NOAA(DataSource):
             print(currents.head())
         if save:
             # Save to data folder
-            basename = 'cur_NOAA_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+            basename = 'NOAA_cur_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._datadir,basename)
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 currents.to_csv(filename, index_label='datetime')
             else:
@@ -557,6 +551,8 @@ class _NOAA(DataSource):
 
     def _compare_data_inventory(self, station, sim_time_begin, sim_time_end):
         """
+        TODO: This function does not currently work correctly
+        
         Check tidal station's data inventory to see if water level data overlaps
         with simulation window. Used to save time in get_NOAA_waterlevels by
         skipping stations with no data.
@@ -621,19 +617,18 @@ class _USGS(DataSource):
         return st['dec_lat_va'][0], st['dec_long_va'][0]
 
     def _get_streamflow(self,
-                        IDs=None,
+                        IDs,
                         save=True,
                         output=False,
                         overwrite=False,
                         **kwargs):
         """
         For a list of USGS gage IDs, download daily discharge corresponding
-        to date range for a given txblend Simulation object.
+        to date range for a given Simulation object.
 
         **Inputs**
             IDs (list of str) : List of USGS gage IDs from
-                which to download data. If None are given, defaults to
-                all of the inflow gages used for daily simulations.
+                which to download data.
             save (bool) : Whether to save the downloaded inflow data in
                 .csv format to the relevant data folder. Default True
             output (bool) : Whether to return the inflow data after the
@@ -644,11 +639,6 @@ class _USGS(DataSource):
             flows (pandas.Dataframe) : Daily discharge observations.
                 Only returned if output flag is True.
         """
-        # If ID list not provided, grab default list from datadir
-        if IDs is None:
-            USGS_gages = pd.read_csv(os.path.join(config._datadir,'Gages_USGS.csv'))
-            IDs = [str(ID).zfill(8) for ID in USGS_gages['ID'].tolist()]
-
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
@@ -707,9 +697,9 @@ class _USGS(DataSource):
             print(flows.head())
         if save:
             # Save to data folder
-            basename = 'flow_USGS_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+            basename = 'USGS_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._datadir,basename)
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 flows.to_csv(filename, index_label='datetime')
             else:
@@ -727,7 +717,7 @@ class _USGS(DataSource):
                          **kwargs):
         """
         For a given USGS gage ID, download water levels corresponding
-        to date range for a given txblend Simulation object.
+        to date range for a given Simulation object.
         TO-DO: For now, only works on one gage at a time. Regardless, IDs should be a list
         for future-compatibility.
 
@@ -786,9 +776,9 @@ class _USGS(DataSource):
             print(waterlevels.head())
         if save:
             # Save to data folder
-            basename = 'wse_USGS_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+            basename = 'USGS_wse_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._datadir,basename)
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 waterlevels.to_csv(filename, index_label='datetime')
             else:
@@ -801,106 +791,7 @@ class _USGS(DataSource):
 #---------------------------------------------
 # North American Mesoscale (NAM) Wind Forecasts
 #---------------------------------------------
-class _NAM(DataSource):
-    """
-    Child data_source class for North-American-Mesoscale model datasets
-    """
-    def __init__(self, simulation=None, **kwargs):
-        """
-        Initialize a NAM object
-        """
-        # Add attribute information based on kwargs
-        for attr, value in kwargs.items():
-            setattr(self,attr,value)
-        # Initialize DataSource
-        super().__init__(simulation)
-
-    def _get_winds(self,
-                   locations=None,
-                   server='primary',
-                   save=True,
-                   output=False,
-                   overwrite=False,
-                   **kwargs):
-        """
-        For a list of location IDs, download NAM wind forecasts for a given
-        txblend Simulation object.
-        
-        **Inputs**
-            locations (list of str) : List of location IDs from
-                which to download data. If None are given, defaults to
-                all of the wind locations used for daily simulations.
-            server (str) : Title for server from which to download data.
-                Default is the 'primary' server in txblend.config
-            save (bool) : Whether to save the downloaded wind data in
-                .csv format to the relevant data folder. Default True
-            output (bool) : Whether to return the wind data after the
-                function call. Default False.
-            overwrite (bool) : If save is True, this flag will determines
-                whether we overwrite any data already saved on disk.
-        **Outputs**
-            winds (pandas.Dataframe) : Wind velocity data in the (x,y)
-                directions. Only returned if output flag is True.
-        """
-        if locations is None:
-            locations = pd.read_csv(os.path.join(config._datadir,'Locations_NAM.csv'))
-
-        # Grab server base URL from config file
-        server = config.nam_servers[server]
-
-        # Loop through locations
-        for n in range(len(locations['ID'])):
-            # Call helper function to build URL
-            myURL = self._url_constructor(server, 
-                locations['Latitude'][n], locations['Longitude'][n])
-
-            point_wind = pd.read_csv(myURL)
-
-            # Get rid of columns that aren't speed/dir, add station ID to column names
-            point_wind['datetime'] = pd.to_datetime(point_wind['time'])
-            point_wind.set_index('datetime', inplace=True)
-            point_wind.rename(inplace=True, columns={
-                'Wind_direction_from_which_blowing_height_above_ground[unit="degree_true"]': locations['ID'][n]+'_direction',
-                'Wind_speed_height_above_ground[unit="m/s"]': locations['ID'][n]+'_speed'})
-            # Above returns column names like "twdb052_speed", "twdb052_direction"
-            point_wind = point_wind[[locations['ID'][n]+'_speed', locations['ID'][n]+'_direction']]
-            # Convert from m/s to mph
-            point_wind[locations['ID'][n]+'_speed'] *= 2.23694
-            
-            # Save into combined dataframe
-            if n==0:
-                winds = point_wind.tz_localize(None).copy()
-            else:
-                winds = winds.join(point_wind.tz_localize(None))
-        
-        if self.simulation.verbose:
-            print("Winds successfully downloaded from NAM! Here's an output snippet:")
-            print(winds.head())
-        if save:
-            # Save to data folder
-            basename = 'wind_NAM_%s_%s.csv' % (winds.index[0].strftime('%Y%m%d'),
-                                               winds.index[-1].strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._datadir,basename)
-            if overwrite is True or not os.path.exists(filename):
-                winds.to_csv(filename, index_label='datetime')
-            else:
-                winds = self._append_existing_df(filename, winds)
-        if output:
-            return winds
-        else:
-            return
-
-    def _url_constructor(self, server, lat, lon):
-        """Construct THREDDS server URL for NAM wind data"""
-        # Requests wind direction, speed for available time range at given location
-        myURL = "%svar=Wind_direction_from_which_blowing_height_above_ground&" % server +\
-                "var=Wind_speed_height_above_ground&" +\
-                "latitude=%s&longitude=%s&time=all&&&accept=csv" % (lat, lon)
-
-                # Add these lines in the middle of the url to download velocities
-                # "var=u-component_of_wind_height_above_ground&" +\
-                # "var=v-component_of_wind_height_above_ground&" +\
-        return myURL
+# TO-DO: Replace this with new gridded product
 
 #---------------------------------------------
 # Global Forecast System (GFS) Wind Forecasts
@@ -917,21 +808,21 @@ class _GFS(DataSource):
         for attr, value in kwargs.items():
             setattr(self,attr,value)
             
-            self.servers = [
-                r'https://thredds.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?',
-                r'https://tds.scigw.unidata.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?'
-            ]
-            
-            self.var_names = {
-                'uwind' : 'u-component_of_wind_height_above_ground',
-                'vwind' : 'v-component_of_wind_height_above_ground',
-                'stmp' : 'Temperature_surface',
-                'prmsl' : 'MSLP_Eta_model_reduction_msl',
-                'spfh' : 'Specific_humidity_height_above_ground',
-                'prate' : 'Precipitation_rate_surface',#'Precipitation_rate_surface_Mixed_intervals_Average',
-                'dlwrf' : 'Downward_Short-Wave_Radiation_Flux_surface_Mixed_intervals_Average',
-                'dswrf' : 'Downward_Long-Wave_Radp_Flux_surface_Mixed_intervals_Average'
-            }
+        self.servers = [
+            r'https://thredds.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?',
+            r'https://tds.scigw.unidata.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?'
+        ]
+        
+        self.var_names = {
+            'uwind' : 'u-component_of_wind_height_above_ground',
+            'vwind' : 'v-component_of_wind_height_above_ground',
+            'stmp' : 'Temperature_surface',
+            'prmsl' : 'MSLP_Eta_model_reduction_msl',
+            'spfh' : 'Specific_humidity_height_above_ground',
+            'prate' : 'Precipitation_rate_surface',#'Precipitation_rate_surface_Mixed_intervals_Average',
+            'dlwrf' : 'Downward_Short-Wave_Radiation_Flux_surface_Mixed_intervals_Average',
+            'dswrf' : 'Downward_Long-Wave_Radp_Flux_surface_Mixed_intervals_Average'
+        }
 
         # Initialize DataSource
         super().__init__(simulation)
@@ -958,8 +849,8 @@ class _GFS(DataSource):
             sflux_rad_1.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
                 containing downward shortwave and longwave radiation.
         """
-        basename_raw = 'met_GFS_%s.nc' % self.simulation.time_now.strftime('%Y%m%d')
-        filename_raw = os.path.join(self.simulation._datadir,basename_raw)
+        basename_raw = 'GFS_met_%s.nc' % self.simulation.time_now.strftime('%Y%m%d')
+        filename_raw = os.path.join(self.simulation._parentdir,'data','GFS',basename_raw)
         
         for idx in range(len(self.servers)):
             try:
@@ -997,7 +888,7 @@ class _GFS(DataSource):
         if save:
             # Save to data folder
             basename = 'sflux_{type}_1.01.nc'
-            filename = os.path.join(self.simulation._datadir,basename)
+            filename = os.path.join(self.simulation._parentdir,'data','GFS',basename)
             
             met_air.to_netcdf(filename.format(type='air'), unlimited_dims='time')
             met_prc.to_netcdf(filename.format(type='prc'), unlimited_dims='time')
@@ -1267,22 +1158,22 @@ class _NARR(DataSource):
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
             setattr(self,attr,value)
-            
-            self.servers = [
-                r'https://psl.noaa.gov/thredds/ncss/grid/Datasets/NARR/monolevel'
-            ]
+        
+        self.servers = [
+            r'https://psl.noaa.gov/thredds/ncss/grid/Datasets/NARR/monolevel'
+        ]
 
-            # Here the variable names include the level, as that shows up in the URL
-            self.var_names = {
-                'uwind' : 'uwnd.10m',
-                'vwind' : 'vwnd.10m',
-                'stmp' : 'air.2m',
-                'prmsl' : 'prmsl',
-                'spfh' : 'shum.2m',
-                'prate' : 'prate',
-                'dlwrf' : 'dlwrf',
-                'dswrf' : 'dswrf'
-            }
+        # Here the variable names include the level, as that shows up in the URL
+        self.var_names = {
+            'uwind' : 'uwnd.10m',
+            'vwind' : 'vwnd.10m',
+            'stmp' : 'air.2m',
+            'prmsl' : 'prmsl',
+            'spfh' : 'shum.2m',
+            'prate' : 'prate',
+            'dlwrf' : 'dlwrf',
+            'dswrf' : 'dswrf'
+        }
 
         # Initialize DataSource
         super().__init__(simulation)
@@ -1304,8 +1195,8 @@ class _NARR(DataSource):
             sflux_rad_3.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
                 containing downward shortwave and longwave radiation.
         """
-        basename_raw = 'met_NARR_{var}_{n}_%s.nc' % self.simulation.time_now.strftime('%Y%m%d')
-        filename_raw = os.path.join(self.simulation._datadir,basename_raw)
+        basename_raw = 'NARR_{var}_{n}_%s.nc' % self.simulation.time_now.strftime('%Y%m%d')
+        filename_raw = os.path.join(self.simulation._parentdir,'data','NARR',basename_raw)
 
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
@@ -1374,14 +1265,14 @@ class _NARR(DataSource):
         This function handles the "air" file, containing wind velocity, pressure, and temperature.
         """
         
-        files_uwind = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_uwind*.nc'))
-        files_vwind = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_vwind*.nc'))
-        files_prmsl = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_prmsl*.nc'))
-        files_stmp = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_stmp*.nc'))
-        files_spfh = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_spfh*.nc'))
+        files_uwind = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_uwind*.nc'))
+        files_vwind = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_vwind*.nc'))
+        files_prmsl = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_prmsl*.nc'))
+        files_stmp = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_stmp*.nc'))
+        files_spfh = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_spfh*.nc'))
 
         basename = 'sflux_air_3.0{n}.nc'
-        filename = os.path.join(self.simulation._datadir,basename)
+        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
 
         for n in range(len(files_uwind)):
             met_uwind = xr.open_dataset(files_uwind[n])
@@ -1504,10 +1395,10 @@ class _NARR(DataSource):
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "prc" files, containing precipitation flux.
         """
-        files_prate = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_prate*.nc'))
+        files_prate = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_prate*.nc'))
 
         basename = 'sflux_prc_3.0{n}.nc'
-        filename = os.path.join(self.simulation._datadir,basename)
+        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
 
         for n in range(len(files_prate)):
             met = xr.open_dataset(files_prate[n])
@@ -1584,11 +1475,11 @@ class _NARR(DataSource):
         This function handles the "rad" file, containing downward radiation.
         """
         
-        files_dlwrf = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_dlwrf*.nc'))
-        files_dswrf = glob.glob(os.path.join(self.simulation._datadir,'met_NARR_dswrf*.nc'))
+        files_dlwrf = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_dlwrf*.nc'))
+        files_dswrf = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_dswrf*.nc'))
 
         basename = 'sflux_rad_3.0{n}.nc'
-        filename = os.path.join(self.simulation._datadir,basename)
+        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
 
         for n in range(len(files_dlwrf)):
             met_dlwrf = xr.open_dataset(files_dlwrf[n])
@@ -1671,6 +1562,129 @@ class _NARR(DataSource):
         return
 
 #---------------------------------------------
+# HYCOM Oceanographic Model
+#---------------------------------------------
+class _HYCOM(DataSource):
+    """
+    Child data_source class for HYCOM datasets
+    """
+    def __init__(self, simulation=None, **kwargs):
+        """
+        Initialize a HYCOM object
+        """
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+            
+        self.servers = [
+            {'first':'2024-08-10',
+             'last': '2100-01-01',
+             'server':r'https://ncss.hycom.org/thredds/ncss/FMRC_ESPC-D-V02_all/FMRC_ESPC-D-V02_all_best.ncd?'},
+            {'first':'2018-12-04',
+             'last':'2024-09-04',
+             'server':r'https://ncss.hycom.org/thredds/ncss/GLBy0.08/expt_93.0?'},
+            {'first':'2018-01-01',
+             'last':'2020-02-18',
+             'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_93.0?'},
+            {'first':'2017-10-01',
+             'last':'2017-12-31',
+             'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_92.9?'},
+            {'first':'2017-06-01',
+             'last':'2017-09-30',
+             'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_57.7?'},
+            {'first':'2017-01-01',
+             'last':'2017-05-31',
+             'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_92.8?'},
+            {'first':'2016-05-01',
+             'last':'2017-01-31',
+             'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_57.2?'},
+            {'first':'2014-06-01',
+             'last':'2016-04-30',
+             'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_56.3?'},
+            {'first':'1994-01-01',
+             'last':'2015-12-30',
+             'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_53.X?'},
+        ]
+
+        # variable names used by HYCOM
+        self.var_names = {
+            'wse' : 'surf_el',
+            'u' : 'water_u',
+            'v' : 'water_v',
+            'temp' : 'water_temp',
+            'salinity' : 'salinity'
+        }
+
+        # Initialize DataSource
+        super().__init__(simulation)
+
+    def _get_ocean(self,
+                   **kwargs):
+        """
+        Download HYCOM oceanographic model outputs corresponding to the dates
+        of a simulation.
+
+        **Inputs**
+            None expected. Data is saved by default, no outputs are returned.
+        **Outputs**
+            {variable}_HYCOM_{date}.nc (NetCDF) : Saves a NetCDF file for each
+                variable (wse, u, v, temp, salinity) for each day of the simulation
+        """
+        basename_raw = 'HYCOM_{var}_{date}.nc'
+        filename_raw = os.path.join(self.simulation._parentdir,'data','HYCOM',basename_raw)
+        
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        if self.simulation.simulation_mode == 'forecast':
+            end_date = self.simulation.time_now + pd.Timedelta('6 days')
+        else:
+            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+        
+        days = self._initialize_datetime_df(begin_date, end_date, freq="1D")
+        
+        for day in days.index:
+            for var in self.var_names:
+                # Download file from THREDDS
+                filename_var = filename_raw.format(var=var, date=day.strftime(%Y%m%d))
+                url = self._url_constructor(var, day)
+                try:
+                    urllib.request.urlretrieve(url, filename_var)
+                except:
+                    if self.simulation.verbose:
+                        print('HYCOM download failed for variable %s on date %s' % (var, day))
+
+        if self.simulation.verbose:
+            print("Oceanography successfully downloaded from HYCOM!")
+        # save is by default true, output is disabled
+        return
+
+    def _url_constructor(self, variable, date):
+        """
+        Construct THREDDS server URL for HYCOM ocean data
+        Can only handle one day and one variable at a time
+        """
+        base_url = r'{server}var={variable}' + \
+            '&north=31&west=-98&east=-86&south=25&disableProjSubset=on&horizStride=1' + \
+            '&time_start={day}T00%3A00%3A00Z&time_end={day}T23%3A00%3A00Z' + \
+            '&addLatLon=true&accept=netcdf'
+
+        day = pd.to_datetime(date)
+        for server in self.servers:
+            if (day >= pd.to_datetime(server['first'])) \
+                & (day <= pd.to_datetime(server['last'])):
+
+                url = base_url.format(
+                    server=server['server'],
+                    variable=self.var_names[variable],
+                    day=day.strftime('%Y-%m-%d')
+                )
+                return fr"{url}"
+        else:
+            if self.simulation.verbose:
+                print('No server available for the requested date')
+            return None
+
+#---------------------------------------------
 # National Water Model Forecasts
 #---------------------------------------------
 class _NWM(DataSource):
@@ -1684,11 +1698,14 @@ class _NWM(DataSource):
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
             setattr(self,attr,value)
+        
+        self.server = 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/nwm/prod/nwm.'
+        
         # Initialize DataSource
         super().__init__(simulation)
 
     def _get_streamflow(self,
-                        IDs=None,
+                        IDs,
                         forecast_init_time='00',
                         forecast_member='1',
                         save=True,
@@ -1697,13 +1714,8 @@ class _NWM(DataSource):
                         **kwargs):
         """
         For a list of stream IDs, download NWM streamflow forecasts for a given
-        txblend Simulation object.
+        Simulation object.
         """
-        # If ID list not provided, grab default list from datadir
-        if IDs is None:
-            NWM_streams = pd.read_csv(os.path.join(config._datadir,'StreamIDs_NWM.csv'))
-            IDs = NWM_streams['ID'].tolist()
-
         # First forecast file will be 3 hours after midnight today
         forecast_start = self.simulation.time_now.normalize()
         first_forecast_file = forecast_start + pd.Timedelta("3 hr")
@@ -1721,8 +1733,8 @@ class _NWM(DataSource):
         # Loop through every third forecast hour, download file, grab relevant data
         for ts in timesteps:
             # Get the appropriate NWM URL for this forecast hour
-            myURL = _url_constructor(forecast_start.strftime('%Y%m%d'),
-                                     forecast_init_time, forecast_member, ts)
+            myURL = self._url_constructor(forecast_start.strftime('%Y%m%d'),
+                                          forecast_init_time, forecast_member, ts)
 
             # Attempt to download that file to disk
             filename = self._download_forecast(myURL)
@@ -1739,9 +1751,9 @@ class _NWM(DataSource):
             print(nwm_forecast.head())
         if save:
             # Save to data folder
-            basename = 'flow_NWM_%s_%s.csv' % (nwm_forecast.index[0].strftime('%Y%m%d'),
+            basename = 'NWM_flow_%s_%s.csv' % (nwm_forecast.index[0].strftime('%Y%m%d'),
                                                nwm_forecast.index[-1].strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._datadir,basename)
+            filename = os.path.join(self.simulation._parentdir,'data','NWM',basename)
             if overwrite is True or not os.path.exists(filename):
                 nwm_forecast.to_csv(filename, index_label='datetime')
             else:
@@ -1756,13 +1768,14 @@ class _NWM(DataSource):
                          forecast_init_time='00',
                          forecast_member='1',
                          timestep='001'):
-        """Generates the URL filename for the appropriate 10-day medium-range NWM forecast
+        """
+        Generates the URL filename for the appropriate 10-day medium-range NWM forecast
         Note: If you append "#mode=bytes" to end of URL, file should in theory be
-        accessible to xarray directly. I've had mixed results with this."""
-        server = 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/nwm/prod/nwm.'
-        myURL = "%s%s/medium_range_mem%s/nwm.t%sz.medium_range.channel_rt_%s.f%s.conus.nc" % (
+        accessible to xarray directly. I've had mixed results with this.
+        """
+        url = "%s%s/medium_range_mem%s/nwm.t%sz.medium_range.channel_rt_%s.f%s.conus.nc" % (
             server, forecast_start, forecast_member, forecast_init_time, forecast_member, timestep)
-        return myURL
+        return fr"{url}"
 
     def _download_forecast(self, url):
         """This function downloads the given forecast file from NOMADS using its url."""
@@ -1859,7 +1872,7 @@ class _WDFT(DataSource):
                       **kwargs):
         """
         For a list of WDFT station IDs, download salinity data corresponding
-        to date range for a given txblend Simulation object.
+        to date range for a given Simulation object.
 
         **Inputs**
             IDs (list of str) : List of WDFT station IDs from
@@ -1920,9 +1933,9 @@ class _WDFT(DataSource):
             print(salinity.head())
         if save:
             # Save to data folder
-            basename = 'sal_WDFT_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+            basename = 'WDFT_sal_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._datadir,basename)
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 salinity.to_csv(filename, index_label='datetime')
             else:
@@ -1937,8 +1950,9 @@ class _WDFT(DataSource):
 #---------------------------------------------
 NOAA = _NOAA()
 USGS = _USGS()
-NAM = _NAM()
+# NAM = _NAM()
 GFS = _GFS()
 NARR = _NARR()
+HYCOM = _HYCOM()
 NWM = _NWM()
 WDFT = _WDFT()

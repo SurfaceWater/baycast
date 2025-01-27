@@ -4,6 +4,7 @@ Script houses the abstract base class for all visualization
 """
 import os
 import numpy as np
+import matplotlib
 import matplotlib.pyplot as plt
 # import cmocean
 # import colorcet as cc
@@ -12,7 +13,7 @@ from .data_sources import DataSource
 from . import config
 
 
-class Viz():
+class Visualization():
     """
     Abstract base class for all plotting and visualization functions
     """
@@ -20,6 +21,15 @@ class Viz():
         """
         Abstract base class for all plotting and visualization functions
         """
+        self.bound_texas = [-97.85, -93.5, 25.8, 30.2]
+        self.bound_sab = [-94.2, -93.6, 29.5, 30.2]
+        self.bound_galv = [-95.3, -94.3, 28.95, 29.95]
+        self.bound_mat = [-96.75, -95.6, 28.2, 28.9]
+        self.bound_san = [-97, -96.25, 28.05, 28.7]
+        self.bound_ara = [-97.3, -96.8, 27.77, 28.3]
+        self.bound_corp = [-97.6, -96.85, 27.55, 28.05]
+        self.bound_ulm = [-97.82, -97.1, 26.9, 27.75]
+        self.bound_llm = [-97.55, -97.05, 25.9, 26.85]
 
     def show(self, input_path=None, colorbar=True, loc=None):
         """
@@ -99,16 +109,20 @@ class Viz():
         **Outputs**
             shaded (np.ndarray) : Hillshade array of shape (1, number of nodes)
         """
-        import matplotlib
-
         azimuth = 360.0 - azimuth 
 
         # Create interpolation function to get the gradient of the bathymetry
-        tri_interp = matplotlib.tri.LinearTriInterpolator(self.triang, self.bathy)
-        x, y = tri_interp.gradient(self.x-0.01, self.y+0.01)
-        # The 0.01 offsets are to avoid computing gradient exactly at the nodes, where
-        # the derivative is discontinuous. Creates slight north-west shading along boundaries
+        triang = matplotlib.tri.Triangulation(self.x, self.y, self.trimesh)
+        tri_interp = matplotlib.tri.LinearTriInterpolator(triang, self.bathy)
 
+        # Find centroid coordinates of the elements
+        ele_x = (mod.x[mod.trimesh[:,0]] + mod.x[mod.trimesh[:,1]] + mod.x[mod.trimesh[:,2]])/3
+        ele_y = (mod.y[mod.trimesh[:,0]] + mod.y[mod.trimesh[:,1]] + mod.y[mod.trimesh[:,2]])/3
+
+        # Compute gradient in each element
+        x, y = tri_interp.gradient(ele_x, ele_y)
+        
+        # Hillshade variables
         slope = np.pi/2. - np.arctan(np.sqrt(x*x + y*y))
         aspect = np.arctan2(-x, y)
         azimuthrad = azimuth*np.pi/180.
