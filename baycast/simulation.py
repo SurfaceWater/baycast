@@ -413,12 +413,4 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.winds = forcings.Wind(**self.wind_settings, _datadir=self._datadir)
         return
 
-#---------------------------------------------
-# Helper functions
-#---------------------------------------------
-# def to_float(d, epoch):
-    # """
-    # Helper function to convert datetimes to float epoch for interpolation functions
-    # """
-    # seconds = (d.tz_localize(None) - epoch.tz_localize(None)).total_seconds()
-    # return np.array([float(t) for t in seconds])
+
