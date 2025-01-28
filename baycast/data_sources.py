@@ -177,7 +177,7 @@ class _NOAA(DataSource):
                 observations. Only returned if output flag is True.
         """
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:
@@ -275,7 +275,7 @@ class _NOAA(DataSource):
                 prediction. Only returned if output flag is True.
         """
         # Date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         end_date = self.simulation.time_end + pd.Timedelta('1 day')
 
         # Create dataframe with datetime index
@@ -344,7 +344,7 @@ class _NOAA(DataSource):
                 directions. Only returned if output flag is True.
         """
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:
@@ -428,7 +428,7 @@ class _NOAA(DataSource):
         ID = IDs[0]
 
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:
@@ -549,7 +549,7 @@ class _NOAA(DataSource):
 
         return station_list
 
-    def _compare_data_inventory(self, station, sim_time_begin, sim_time_end):
+    def _compare_data_inventory(self, station, sim_time_start, sim_time_end):
         """
         TODO: This function does not currently work correctly
         
@@ -567,7 +567,7 @@ class _NOAA(DataSource):
                 end_date = pd.to_datetime(date_range['end_date'],
                                           infer_datetime_format = True).tz_localize('UTC')
 
-                if sim_time_begin < end_date and sim_time_end > start_date:
+                if sim_time_start < end_date and sim_time_end > start_date:
                     # Times overlap, return true
                     return True
                 else:
@@ -640,7 +640,7 @@ class _USGS(DataSource):
                 Only returned if output flag is True.
         """
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
             end = None # No need to specify
@@ -741,7 +741,7 @@ class _USGS(DataSource):
                              'For now, please iteratively call for each ID in your list.')
         
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
             end = None # No need to specify
@@ -1199,7 +1199,7 @@ class _NARR(DataSource):
         filename_raw = os.path.join(self.simulation._parentdir,'data','NARR',basename_raw)
 
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:
@@ -1247,14 +1247,14 @@ class _NARR(DataSource):
 
     def _url_constructor(self, variable, date_range, server_idx=0):
         """Construct THREDDS server URL for NARR met data"""
-        base_url = '{server}/{var_level}.{year}.nc?var={var}&var=lat&var=lon&north=31&west=-98&east=-86&south=25&horizStride=1&time_start={time_begin}&time_end={time_end}&&&accept=netcdf3'
+        base_url = '{server}/{var_level}.{year}.nc?var={var}&var=lat&var=lon&north=31&west=-98&east=-86&south=25&horizStride=1&time_start={time_start}&time_end={time_end}&&&accept=netcdf3'
         
         url = base_url.format(
             server = self.servers[server_idx],
             var_level = variable,
             year = date_range[0][0:4],
             var = variable.split('.')[0],
-            time_begin = date_range[0],
+            time_start = date_range[0],
             time_end = date_range[1]
         )
         return fr"{url}"
@@ -1634,7 +1634,7 @@ class _HYCOM(DataSource):
         filename_raw = os.path.join(self.simulation._parentdir,'data','HYCOM',basename_raw)
         
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now + pd.Timedelta('6 days')
         else:
@@ -1888,7 +1888,7 @@ class _WDFT(DataSource):
                 returned if output flag is True.
         """
         # Date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         end_date = self.simulation.time_end + pd.Timedelta('1 day')
 
         # Create dataframe with datetime index

@@ -594,7 +594,7 @@ class IO_GEOM():
         xrds['time'].attrs = {
             'standard_name': 'time',
             'long_name': 'time',
-            'units': 'hours since {t}'.format(t=self.time_begin.strftime('%Y-%m-%dT%H:%M:%SZ')),
+            'units': 'hours since {t}'.format(t=self.time_start.strftime('%Y-%m-%dT%H:%M:%SZ')),
             'coverage_content_type': 'coordinate',
             'calendar': 'standard',
             'axis': 'T'
@@ -710,12 +710,12 @@ class IO_GEOM():
                        "'output1' text file into NetCDF file using XArray in Python using "+
                        "the 'coastal-spill' code package.",
             'comment': "Simulation was run on %s to simulate the time range from %s to %s." \
-                       % (self.time_now.strftime('%Y-%m-%d'), self.time_begin, self.time_end),
+                       % (self.time_now.strftime('%Y-%m-%d'), self.time_start, self.time_end),
             'references': 'www.twdb.texas.gov/surfacewater/bays/oil_spill/index.asp, '+
                           'www.twdb.texas.gov/surfacewater/bays/models/index.asp',
             'keywords': 'TXBLEND, hydrodynamic model, coastal, estuary, Texas, currents',
             'license': 'Freely Distributed',
-            'simulation_time_begin': self.time_begin.strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'simulation_time_start': self.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'),
             'simulation_time_end': self.time_end.strftime('%Y-%m-%dT%H:%M:%SZ'),
             'tide_settings': str(self.tide_settings),
             'wind_settings': str(self.wind_settings),
@@ -741,7 +741,7 @@ class IO_GEOM():
             archive_name = '.'.join([self.bay, self.time_now.strftime('%Y%m.%d'), 'zip'])
         else:
             archive_name = '.'.join([self.bay,
-                self.time_begin.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d'), 'zip'])
+                self.time_start.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d'), 'zip'])
         archive_path = os.path.join(config._gnomedir, archive_name)
 
         # Create zip archive and add files to it
@@ -760,7 +760,7 @@ class IO_GEOM():
             archive_name = '.'.join(['Forcings', self.time_now.strftime('%Y%m.%d')])
         else:
             archive_name = '.'.join(['Forcings',
-                self.time_begin.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d')])
+                self.time_start.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d')])
         archive_path = os.path.join(config._gnomedir, archive_name)
 
         if not os.path.exists(archive_path+'.zip'):

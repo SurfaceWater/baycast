@@ -29,7 +29,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         **Acceptable Keyword Arguments**
             hindcast_length (str)
             forecast_length (str)
-            start_time (str)
+            time_start (str)
             duration (str)
             verbose (bool)
             _parentdir (str)
@@ -43,7 +43,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
         # First, set defaults from config (might be overwritten by local settings or kwargs)
         self.hindcast_length = config.hindcast_length
         self.forecast_length = config.forecast_length
-        self.start_time = config.start_time
+        self.time_start = config.time_start
+        self.time_end = config.time_end
         self.duration = config.duration
         self.tide_names = config.tide_names
         self.verbose = config.verbose
@@ -67,48 +68,65 @@ class Simulation(IO_GEOM, Visualization, Validation):
     def __str__(self):
         text = "This is a TEXAS BAYCAST model.\n" + \
                "Simulation will run from %s to %s UTC." % \
-               (self.time_begin, self.time_end)
+               (self.time_start, self.time_end)
         return text
 
     def _check_dates(self):
         """
-        Inspects specified simulation dates, make sure we have required information.
-        Sets time_start, time_end, simulation_mode parameters
+        Inspects specified simulation dates, makes sure we have required information.
+        Sets time_start, time_end, simulation_mode attributes.
         """
         # Get current time
-        time_now = pd.to_datetime('now', utc=True)
-        # Check to see if start/duration times have been specified, get simulation start/end dates
-        try:
-            self.time_begin = pd.to_datetime(self.start_time,
-                                             format='%Y-%m-%d %H:%M:%S', utc=True)
-            self.time_end = self.time_begin + pd.Timedelta(self.duration)
-            
-            # Make sure these produced real times
-            if pd.isnull(self.time_begin) or pd.isnull(self.time_end):
-                raise Exception("Start time and/or duration not specified, trying other methods")
-        except:
-            # If that failed, try default hindcast/forecast length
-            try:
-                self.time_begin = time_now.normalize() - pd.Timedelta(self.hindcast_length)
-                self.time_end = time_now.normalize() + pd.Timedelta(self.forecast_length)
-                # Make sure these produced real times
-                if pd.isnull(self.time_begin) or pd.isnull(self.time_end):
-                    # If neither method of setting times worked, throw error
-                    raise Exception("Hindcast/forecast length invalid")
-            except:
-                # If neither method of setting times worked, throw error
-                raise Exception("Times incorrectly specified in settings")
-        
+        self.time_now = pd.to_datetime('now', utc=True)
+
+        # If time_start is specified, work out dates
+        if self.time_start is not None:
+            # Convert to datetime
+            self.time_start = pd.to_datetime(
+                self.time_start, format='%Y-%m-%d %H:%M:%S', utc=True)
+            if self.time_end is not None:
+                # Convert to datetime
+                self.time_end = pd.to_datetime(
+                    self.time_end, format='%Y-%m-%d %H:%M:%S', utc=True)
+                self.duration = self.time_end - self.time_start
+            elif self.duration is not None:
+                # Work out end from duration
+                self.time_end = self.time_start + pd.Timedelta(self.duration)
+            else:
+                raise Exception('Specifying time_start requires also specifying either time_end or duration')
+            # Reset these to None for consistency
+            self.forecast_length = None
+            self.hindcast_length = None
+        # This scenario is weird, but technically should be allowed
+        elif self.time_end is not None and self.duration is not None:
+            # Convert to datetime
+            self.time_end = pd.to_datetime(
+                self.time_end, format='%Y-%m-%d %H:%M:%S', utc=True)
+            # Work out end from duration
+            self.time_start = self.time_end - pd.Timedelta(self.duration)
+            # Reset these to None for consistency
+            self.forecast_length = None
+            self.hindcast_length = None
+        else:
+            # Work out dates from hindcast/forecast length
+            self.time_start = self.time_now.normalize() - pd.Timedelta(self.hindcast_length)
+            self.time_end = self.time_now.normalize() + pd.Timedelta(self.forecast_length)
+            self.duration = self.time_end - self.time_start
+
+        # Make sure these produced real times
+        if pd.isnull(self.time_start) or pd.isnull(self.time_end):
+            # If neither method of setting times worked, throw error
+            raise Exception('Supplied date range is invalid')
+
         # Check if this includes future times
-        if time_now < self.time_end:
+        if self.time_now < self.time_end:
             self.simulation_mode = 'forecast' # Includes future times
         else:
             self.simulation_mode = 'hindcast' # Entirely in the past
-        self.time_now = time_now
-        
+
         if self.verbose:
-            print("Simulation will run from %s to %s UTC. Simulation mode is %s." % \
-                  (self.time_begin, self.time_end, self.simulation_mode))
+            print('Simulation will run from %s to %s UTC. Simulation mode is %s.' % \
+                  (self.time_start, self.time_end, self.simulation_mode))
         return
     
     def _prep_validdir(self):
@@ -128,7 +146,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
             self._validation_dir = os.path.join(
                 config._parentdir,
                 'validation',
-                self.time_begin.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d'),
+                self.time_start.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d'),
                 self.bay)
             os.makedirs(self._validation_dir, exist_ok=True)
         return
@@ -259,7 +277,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         bctides = os.path.join(self._simdir,'bctides.in')
         fid = open(bctides,'w+')
         fid.write('!{}:00:00 UTC\n'.format(
-            self.time_begin.strftime('%m/%d/%Y %H')))
+            self.time_start.strftime('%m/%d/%Y %H')))
 
         # tidal potential and frequency
         fid.write(' {:d}  50.000 !number of earth tidal potential, cut-off depth for applying tidal potential\n'.format(len(self.tide_names)))
@@ -319,7 +337,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
             tear (list) : Earth equilibrium argument (in degrees)
         """
         tdir = os.path.join(self._parentdir,'data','FES2014','calculate_nodal')
-        ndays = (self.time_end - self.time_begin).days
+        ndays = (self.time_end - self.time_start).days
 
         # compile the code
         if not os.path.exists(os.path.join(tdir,'nodal_func')):
@@ -330,7 +348,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         with open(tidein,'w+') as fid:
             tide_in = '{}\n{}\n0\n'
             fid.write(tide_in.format(
-                ndays, self.time_begin.strftime('%H %d %m %Y')))
+                ndays, self.time_start.strftime('%H %d %m %Y')))
 
         # run the code
         os.system('cd {}; ./nodal_func <tide.in'.format(tdir))
@@ -489,7 +507,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         USGS.get_dataset('streamflow', self, IDs=USGS_IDs, overwrite=overwrite)
         NAM.get_dataset('winds', self, overwrite=overwrite)
         return
-        
+
     def add_inflows(self, inflow_settings=None):
         """
         Function to add inflows to a TxBLEND simulation

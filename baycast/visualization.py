@@ -162,7 +162,7 @@ class Visualization():
             saved to disk.
         """
         # Create a datetime array to grab all the forcing data
-        dti = DataSource._initialize_datetime_df(self.time_begin,
+        dti = DataSource._initialize_datetime_df(self.time_start,
             self.time_end).tz_localize(None).index
         # Initialize the plot
         fig, ax = plt.subplots(3,1, figsize=(14,8), dpi=300, sharex=True)
@@ -179,7 +179,7 @@ class Visualization():
                        marker=markers[n % len(markers)], markersize=6)
         ax[0].set_yscale('log')
         ax[0].set_ylabel('Discharge [cfs]')
-        ax[0].set_xlim([self.time_begin, self.time_end])
+        ax[0].set_xlim([self.time_start, self.time_end])
         if legend:
             # Use some defaults unless overwritten in function call
             default_kwargs = {'loc':'upper left', 'fontsize':'xx-small'}
@@ -191,7 +191,7 @@ class Visualization():
         simtide = [self.tides.wse(date=d) for d in dti[::2]]
         ax[1].plot(dti[::2],simtide, 'k', linewidth=2)
         ax[1].set_ylabel('Tidal Elevation [ft MSL]')
-        ax[1].set_xlim([self.time_begin, self.time_end])
+        ax[1].set_xlim([self.time_start, self.time_end])
         ax[1].axvspan(self.time_now, self.time_end, alpha=0.05, color='k', zorder=0)
         
         # Show winds
@@ -208,7 +208,7 @@ class Visualization():
         p = ax[2].quiver(dti[::3],np.array(simwind), u, v, zorder=0, 
                          color='k', alpha=0.8, width=0.002, scale=60) # actual quiver
         ax[2].set_ylabel('Wind Speed [mph]')
-        ax[2].set_xlim([self.time_begin, self.time_end])
+        ax[2].set_xlim([self.time_start, self.time_end])
         ax[2].set_ylim(bottom=0) # set lower y-limit to 0
         ax[2].axvspan(self.time_now, self.time_end, alpha=0.05, color='k', zorder=0)
 
