@@ -280,7 +280,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
             self.time_start.strftime('%m/%d/%Y %H')))
 
         # tidal potential and frequency
-        fid.write(' {:d}  50.000 !number of earth tidal potential, cut-off depth for applying tidal potential\n'.format(len(self.tide_names)))
+        fid.write(' {:d}  {}.000 !number of earth tidal potential, cut-off depth for applying tidal potential\n'.format(
+            len(self.tide_names), config.tide_co_depth))
         for i,tname in enumerate(self.tide_names):
             fid.write('{}\n{} {:<.6f}  {:<.9e}  {:7.5f}  {:.2f}\n'.format(
                 tname,tname[1],amp[i],freq[i],nodal[i],tear[i]))
@@ -489,6 +490,39 @@ class Simulation(IO_GEOM, Visualization, Validation):
             ap.append(api)
         ap = np.array(ap).transpose([1,0,3,2])
         return ap
+
+    def screen_hycom_abnormal(self,ds):
+        """
+        Screen out abnormal values in hycom files. Specifically enforces a valid
+        range for temperature [0,40], wse [-2,2], and salinity [0,40].
+
+        Inputs
+            ds (xarray.DataSet) : Merged HYCOM simulation data
+        Outputs
+            ds (xarray.DataSet) : The same dataset, but values outside valid
+                range have been clipped.
+        """
+        # xarray.where() returns the array unchanged where condition is true, and elsewhere sets to specified value
+        # Each of these is stuck in try/except in case that variable is absent
+        try:
+            ds['water_temp'] = ds['water_temp'].where(ds['water_temp'] > 0, 0) # Set any temps below zero to zero
+            ds['water_temp'] = ds['water_temp'].where(ds['water_temp'] < 40, 40) # Cap temperatures to 40 degrees C
+        except:
+            # temp not in dataset
+            pass
+        try:
+            ds['surf_el'] = ds['surf_el'].where(ds['surf_el'] < 2, 2) # Clip water surface elevation to less than 2m
+            ds['surf_el'] = ds['surf_el'].where(ds['surf_el'] > -2, -2) # Clip water surface elevation to greater than -2m
+        except:
+            # water surface elevation not in dataset
+            pass
+        try:
+            ds['salinity'] = ds['salinity'].where(ds['salinity'] > 0, 0) # Set any salinities below zero to zero
+            ds['salinity'] = ds['salinity'].where(ds['salinity'] < 40, 40) # Cap salinities to 40 PSU
+        except:
+            # salinity not in dataset
+            pass
+        return ds
 
     def get_forcings(self, overwrite=False):
         """
