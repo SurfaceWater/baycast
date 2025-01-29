@@ -905,19 +905,16 @@ class _GFS(DataSource):
             '&east={east}&south={south}&horizStride=1'+\
             '&time=all&&&accept=netcdf3&addLatLon=true'
 
-        bbox = self.simulation.get_bbox()
-        west = round(bbox[0]-0.5)
-        east = round(bbox[1]+0.5)
-        south = round(bbox[2]-0.5)
-        north = round(bbox[3]+0.5)
+        bbox = self.simulation.get_bbox(buffer=0.5)
+        bbox = [round(b) for b in bbox]
 
         url = base_url.format(
             server = self.servers[server_idx],
             vars = '&var='.join(self.var_names.values()),
-            west = west,
-            east = east,
-            south = south,
-            north = north
+            west = bbox[0],
+            east = bbox[1],
+            south = bbox[2],
+            north = bbox[3]
         )
         return fr"{url}"
 
@@ -1266,21 +1263,18 @@ class _NARR(DataSource):
             '&var=lat&var=lon&north={north}&west={west}&east={east}&south={south}&horizStride=1'+\
             '&time_start={time_start}&time_end={time_end}&&&accept=netcdf3'
 
-        bbox = self.simulation.get_bbox()
-        west = round(bbox[0]-0.5)
-        east = round(bbox[1]+0.5)
-        south = round(bbox[2]-0.5)
-        north = round(bbox[3]+0.5)
+        bbox = self.simulation.get_bbox(buffer=0.5)
+        bbox = [round(b) for b in bbox]
 
         url = base_url.format(
             server = self.servers[server_idx],
             var_level = variable,
             year = date_range[0][0:4],
             var = variable.split('.')[0],
-            west = west,
-            east = east,
-            south = south,
-            north = north,
+            west = bbox[0],
+            east = bbox[1],
+            south = bbox[2],
+            north = bbox[3],
             time_start = date_range[0],
             time_end = date_range[1]
         )
@@ -1694,11 +1688,8 @@ class _HYCOM(DataSource):
             '&addLatLon=true&accept=netcdf'
 
         day = pd.to_datetime(date)
-        bbox = self.simulation.get_bbox()
-        west = round(bbox[0]-0.5)
-        east = round(bbox[1]+0.5)
-        south = round(bbox[2]-0.5)
-        north = round(bbox[3]+0.5)
+        bbox = self.simulation.get_bbox(buffer=0.5)
+        bbox = [round(b) for b in bbox]
 
         for server in self.servers:
             if (day >= pd.to_datetime(server['first'], utc=True)) \
@@ -1707,10 +1698,10 @@ class _HYCOM(DataSource):
                 url = base_url.format(
                     server = server['server'],
                     variable = self.var_names[variable],
-                    west = west,
-                    east = east,
-                    south = south,
-                    north = north,
+                    west = bbox[0],
+                    east = bbox[1],
+                    south = bbox[2],
+                    north = bbox[3],
                     day = day.strftime('%Y-%m-%d')
                 )
                 return fr"{url}"

@@ -297,25 +297,16 @@ class IO_GEOM():
         self.ns = len(sind)
         return
 
-    def get_bbox(self, UTM=True, buffer=0):
+    def get_bbox(self, buffer=0):
         """
         Helper function returns the model bounding box, in the format
         [left, right, bottom, top]
         """
-        import utm
-        
         # Determine bounding box including buffer
-        if UTM:
-            left = min(self.x)-buffer
-            right = max(self.x)+buffer
-            bottom = min(self.y)-buffer
-            top = max(self.y)+buffer
-        else:
-            # Convert to lat/lon
-            bottom, left = utm.to_latlon(min(self.x)-buffer, min(self.y)-buffer,
-                                         self.UTM_zone, northern=True)
-            top, right = utm.to_latlon(max(self.x)+buffer, max(self.y)+buffer,
-                                       self.UTM_zone, northern=True)
+        left = min(self.x)-buffer
+        right = max(self.x)+buffer
+        bottom = min(self.y)-buffer
+        top = max(self.y)+buffer
         return left, right, bottom, top
 
     def interp_from_grid(self, variable, coordinates, time_ind=-1):
