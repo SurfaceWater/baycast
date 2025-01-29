@@ -1635,10 +1635,7 @@ class _HYCOM(DataSource):
         
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_start - pd.Timedelta('1 day')
-        if self.simulation.simulation_mode == 'forecast':
-            end_date = self.simulation.time_now + pd.Timedelta('6 days')
-        else:
-            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+        end_date = self.simulation.time_end + pd.Timedelta('1 day')
         
         days = self._initialize_datetime_df(begin_date, end_date, freq="1D")
         
@@ -1670,8 +1667,8 @@ class _HYCOM(DataSource):
 
         day = pd.to_datetime(date)
         for server in self.servers:
-            if (day >= pd.to_datetime(server['first'])) \
-                & (day <= pd.to_datetime(server['last'])):
+            if (day >= pd.to_datetime(server['first'], utc=True)) \
+                & (day <= pd.to_datetime(server['last'], utc=True)):
 
                 url = base_url.format(
                     server=server['server'],
