@@ -900,10 +900,25 @@ class _GFS(DataSource):
             return
 
     def _url_constructor(self, server_idx=0):
-        """Construct THREDDS server URL for NAM wind data"""
-        # Requests wind direction, speed for available time range at given location
-        url = self.servers[server_idx] + 'var=' + '&var='.join(self.var_names.values()) + \
-            '&north=31&west=-98&east=-86&south=25&horizStride=1&time=all&&&accept=netcdf3&addLatLon=true'
+        """Construct THREDDS server URL for GFS met data"""
+        base_url = r'{server}var={vars}&north={north}&west={west}'+\
+            '&east={east}&south={south}&horizStride=1'+\
+            '&time=all&&&accept=netcdf3&addLatLon=true'
+
+        bbox = self.simulation.get_bbox()
+        west = round(bbox[0]-0.5)
+        east = round(bbox[1]+0.5)
+        south = round(bbox[2]-0.5)
+        north = round(bbox[3]+0.5)
+
+        url = base_url.format(
+            server = self.servers[server_idx],
+            vars = '&var='.join(self.var_names.values()),
+            west = west,
+            east = east,
+            south = south,
+            north = north
+        )
         return fr"{url}"
 
     def _reformat_air(self, met, lat, lon, base_date):
@@ -1247,13 +1262,25 @@ class _NARR(DataSource):
 
     def _url_constructor(self, variable, date_range, server_idx=0):
         """Construct THREDDS server URL for NARR met data"""
-        base_url = '{server}/{var_level}.{year}.nc?var={var}&var=lat&var=lon&north=31&west=-98&east=-86&south=25&horizStride=1&time_start={time_start}&time_end={time_end}&&&accept=netcdf3'
-        
+        base_url = '{server}/{var_level}.{year}.nc?var={var}'+\
+            '&var=lat&var=lon&north={north}&west={west}&east={east}&south={south}&horizStride=1'+\
+            '&time_start={time_start}&time_end={time_end}&&&accept=netcdf3'
+
+        bbox = self.simulation.get_bbox()
+        west = round(bbox[0]-0.5)
+        east = round(bbox[1]+0.5)
+        south = round(bbox[2]-0.5)
+        north = round(bbox[3]+0.5)
+
         url = base_url.format(
             server = self.servers[server_idx],
             var_level = variable,
             year = date_range[0][0:4],
             var = variable.split('.')[0],
+            west = west,
+            east = east,
+            south = south,
+            north = north,
             time_start = date_range[0],
             time_end = date_range[1]
         )
@@ -1661,19 +1688,30 @@ class _HYCOM(DataSource):
         Can only handle one day and one variable at a time
         """
         base_url = r'{server}var={variable}' + \
-            '&north=31&west=-98&east=-86&south=25&disableProjSubset=on&horizStride=1' + \
+            '&north={north}&west={west}&east={east}&south={south}' +\
+            '&disableProjSubset=on&horizStride=1' + \
             '&time_start={day}T00%3A00%3A00Z&time_end={day}T23%3A00%3A00Z' + \
             '&addLatLon=true&accept=netcdf'
 
         day = pd.to_datetime(date)
+        bbox = self.simulation.get_bbox()
+        west = round(bbox[0]-0.5)
+        east = round(bbox[1]+0.5)
+        south = round(bbox[2]-0.5)
+        north = round(bbox[3]+0.5)
+
         for server in self.servers:
             if (day >= pd.to_datetime(server['first'], utc=True)) \
                 & (day <= pd.to_datetime(server['last'], utc=True)):
 
                 url = base_url.format(
-                    server=server['server'],
-                    variable=self.var_names[variable],
-                    day=day.strftime('%Y-%m-%d')
+                    server = server['server'],
+                    variable = self.var_names[variable],
+                    west = west,
+                    east = east,
+                    south = south,
+                    north = north,
+                    day = day.strftime('%Y-%m-%d')
                 )
                 return fr"{url}"
         else:

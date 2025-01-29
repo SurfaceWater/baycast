@@ -64,6 +64,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         self._check_dates() # Make sense of the date information
         # self._prep_validdir() # prep validation directory
+        self.load_gr3() # Load mesh, coordinates needed for data download
 
     def __str__(self):
         text = "This is a TEXAS BAYCAST model.\n" + \
@@ -493,7 +494,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
 
     def screen_hycom_abnormal(self,ds):
         """
-        Screen out abnormal values in hycom files. Specifically enforces a valid
+        Screen out abnormal values in HYCOM files. Specifically enforces a valid
         range for temperature [0,40], wse [-2,2], and salinity [0,40].
 
         Inputs

@@ -220,7 +220,7 @@ class IO_GEOM():
 
     def compute_zcor(self, wse=0):
         """
-        Function to compute the z-coordinat of each 3D node from the vertical
+        Function to compute the z-coordinate of each 3D node from the vertical
         sigma grid and bathymetry/water surface elevation information.
         
         Adapted from pylib
