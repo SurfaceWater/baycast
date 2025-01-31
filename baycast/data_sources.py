@@ -905,7 +905,7 @@ class _GFS(DataSource):
             '&east={east}&south={south}&horizStride=1'+\
             '&time=all&&&accept=netcdf3&addLatLon=true'
 
-        bbox = self.simulation.get_bbox(buffer=0.5)
+        bbox = self.simulation.get_bbox(buffer=1)
         bbox = [round(b) for b in bbox]
 
         url = base_url.format(
@@ -1263,7 +1263,7 @@ class _NARR(DataSource):
             '&var=lat&var=lon&north={north}&west={west}&east={east}&south={south}&horizStride=1'+\
             '&time_start={time_start}&time_end={time_end}&&&accept=netcdf3'
 
-        bbox = self.simulation.get_bbox(buffer=0.5)
+        bbox = self.simulation.get_bbox(buffer=1)
         bbox = [round(b) for b in bbox]
 
         url = base_url.format(
@@ -1688,7 +1688,7 @@ class _HYCOM(DataSource):
             '&addLatLon=true&accept=netcdf'
 
         day = pd.to_datetime(date)
-        bbox = self.simulation.get_bbox(buffer=0.5)
+        bbox = self.simulation.get_bbox(buffer=1)
         bbox = [round(b) for b in bbox]
 
         for server in self.servers:

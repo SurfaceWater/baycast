@@ -68,13 +68,14 @@ class IO_GEOM():
             variable (str) : Variable to read
         Outputs (attributes)
             ne (int) : Number of elements
-            nn (int) : Number of nodes
+            nn (int) : Number of nodes (Note: In pylib, variable is named "np")
             x (array) : Longitude or Easting coordinates
             y (array) : Latitude or Northing coordinates
-            dp (array) : Values at each node. If reading hgrid, these values are bathymetric bed
-                elevations (in the positive downwards convention, i.e. distance below 0)
+            {variable} (array) : Values at each node. If reading hgrid, these values are bathymetric
+                bed elevations (in the positive downwards convention, i.e. distance below 0)
             i34 (array) : Indicates which elements are triangles (3) or quads (4)
-            mesh (array) : Mesh connectivity. Triangular cells have a filler value of -2 in the last column.
+            mesh (array) : Mesh connectivity. Triangular cells have a filler value of -2 
+                in the last column. (Note: In pylib, variable is named "elnode")
             trimesh (array) : Pseudo-triangular mesh computed from actual mixed mesh
             nob (int) : Number of open boundaries
             nobn (array) : Number of open boundary nodes
@@ -266,11 +267,15 @@ class IO_GEOM():
         """
         Compute 'side' information of schism's hgrid. Not entirely clear what that means.
         Adapted from pylib, appears to be needed for setting dimensions of netcdf files
+        
+        Outputs (attributes)
+            ns : Number of sides (?)
         """
         # Find triangular elements
         fp3 = (self.i34==3)
         # For all triangles, copy last index to first index
-        self.mesh[fp3,-1] = self.mesh[fp3,0] # Why is modifying the raw attribute necessary?
+        mesh = np.copy(self.mesh)
+        mesh[fp3,-1] = mesh[fp3,0]
         
         # Initialize
         sis = []
@@ -278,16 +283,14 @@ class IO_GEOM():
         
         # Do some clever reorganization of indices
         for i in np.arange(4):
-            sis.append(np.c_[self.mesh[:,(i+1)%4],
-                             self.mesh[:,(i+2)%4]])
+            sis.append(np.c_[mesh[:,(i+1)%4],
+                             mesh[:,(i+2)%4]])
             sie.append(np.arange(self.ne))
         sie = np.array(sie).T.ravel()
         sis = np.array(sis).transpose([1,0,2]).reshape([len(sie),2])
         fpn = np.diff(sis,axis=1)[:,0]
         sis = sis[fpn!=0]
         sie = sie[fpn!=0]
-        
-        self.mesh[fp3,-1] = -2 # Reset back to -2
 
         # Sort sides
         usis = np.sort(sis,axis=1).T

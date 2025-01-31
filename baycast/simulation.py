@@ -64,7 +64,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         self._check_dates() # Make sense of the date information
         # self._prep_validdir() # prep validation directory
-        self.load_gr3() # Load mesh, coordinates needed for data download
+        self.read_gr3() # Load mesh, coordinates needed for data download
 
     def __str__(self):
         text = "This is a TEXAS BAYCAST model.\n" + \
@@ -494,8 +494,9 @@ class Simulation(IO_GEOM, Visualization, Validation):
 
     def screen_hycom_abnormal(self,ds):
         """
-        Screen out abnormal values in HYCOM files. Specifically enforces a valid
-        range for temperature [0,40], wse [-2,2], and salinity [0,40].
+        Screen extreme values in hycom files. Specifically enforces a valid
+        range for temperature [0,40], salinity [0,40], wse [-2,2], and
+        velocities [-10,10]. Preserves NaNs to interpolate out later.
 
         Inputs
             ds (xarray.DataSet) : Merged HYCOM simulation data
@@ -503,27 +504,127 @@ class Simulation(IO_GEOM, Visualization, Validation):
             ds (xarray.DataSet) : The same dataset, but values outside valid
                 range have been clipped.
         """
+        # Define valid min/max for each variable
+        variable_bounds = {
+            'water_temp' : [0,40],
+            'salinity' : [0,40],
+            'surf_el' : [-2,2],
+            'water_u' : [-10,10],
+            'water_v' : [-10,10]
+        }
+        
         # xarray.where() returns the array unchanged where condition is true, and elsewhere sets to specified value
         # Each of these is stuck in try/except in case that variable is absent
-        try:
-            ds['water_temp'] = ds['water_temp'].where(ds['water_temp'] > 0, 0) # Set any temps below zero to zero
-            ds['water_temp'] = ds['water_temp'].where(ds['water_temp'] < 40, 40) # Cap temperatures to 40 degrees C
-        except:
-            # temp not in dataset
-            pass
-        try:
-            ds['surf_el'] = ds['surf_el'].where(ds['surf_el'] < 2, 2) # Clip water surface elevation to less than 2m
-            ds['surf_el'] = ds['surf_el'].where(ds['surf_el'] > -2, -2) # Clip water surface elevation to greater than -2m
-        except:
-            # water surface elevation not in dataset
-            pass
-        try:
-            ds['salinity'] = ds['salinity'].where(ds['salinity'] > 0, 0) # Set any salinities below zero to zero
-            ds['salinity'] = ds['salinity'].where(ds['salinity'] < 40, 40) # Cap salinities to 40 PSU
-        except:
-            # salinity not in dataset
-            pass
+        for variable in variable_bounds.keys():
+            try:
+                # In order to prevent any discontinuities, retain NaNs and interpolate later
+                nan_mask = ds[variable].where(ds[variable].isnull(), 0)
+                # Enforce minimum bound
+                ds[variable] = ds[variable].where(
+                    ds[variable] > variable_bounds[variable][0],
+                    variable_bounds[variable][0])
+                # Enforce maximum bound
+                ds[variable] = ds[variable].where(
+                    ds[variable] < variable_bounds[variable][1],
+                    variable_bounds[variable][1])
+                # Reset NaNs
+                ds[variable] = xr.where(nan_mask, np.nan, ds[variable])
+            except:
+                # variable not in dataset
+                pass
         return ds
+
+    def hycom_file_date(self,filename):
+        """
+        There are two possible datetime conventions in the filename.
+        Find the filename date (without reading the file) for either.
+        
+        Inputs:
+            filename (str) : Name of a HYCOM file
+        Outputs:
+            date (pd.datetime) : Pandas datetime in UTC
+        """
+        filename = os.path.basename(filename)
+        filename = filename.lower()[6:-3].replace('_', '')
+        if filename.isdigit():
+            date = pd.to_datetime(filename[:-2],format='%Y%m%d', utc=True)
+        else:
+            date = pd.to_datetime(filename[-8:],format='%Y%m%d', utc=True)
+        return date
+
+    def interp_between_grids(self,cv,sx,lxi,sy,lyi,sz=None,lzi=None,filter_nan=False):
+        """
+        Function for interpolating data from a source 3D grid (e.g. HYCOM) to a target
+        grid (e.g. this SCHISM model), returning either a 2D or 1D layer depending on
+        the shape of the specified target coordinates.
+        
+        Used for hotstart, ocean boundary, and nudging inputs.
+        
+        Inputs
+            cv (2D or 3D array) : Actual values from the source dataset
+            sx (1D array) : X coordinates of the source dataset
+            lxi (1D array) : X coordinates of the target dataset
+            sy (1D array) : Y coordinates of the source dataset
+            lyi (1D array) : Y coordinates of the target dataset
+            sz (1D array) : Z coordinates of the source dataset, optional
+            lzi (1D array) : Z coordinates of the target dataset, optional
+            filter_nan (bool) : If true, removes NaN and extreme values > 1e3
+        Outputs
+            Returns a 1D array the same shape as lxi containing the
+                interpolated values. If input is 2D, output is likely a
+                line, and if input is 3D, output is likely a plane.
+        """
+        # Used for hotstart and 3D *th.nc files
+        # lxi, lyi, and lzi generally differ between different applications
+        # sx,sy,sz are usually the same but can vary in time
+        if lzi is None:
+            ignore_z = True
+        else:
+            ignore_z = False
+        
+        # Find the nearest data to each node
+        idx=((lxi[:,None]-sx[None,:])>=0).sum(axis=1)-1
+        ratx=(lxi-sx[idx])/(sx[idx+1]-sx[idx])
+        idy=((lyi[:,None]-sy[None,:])>=0).sum(axis=1)-1
+        raty=(lyi-sy[idy])/(sy[idy+1]-sy[idy])
+        if not ignore_z:
+            idz=((lzi[:,None]-sz[None,:])>=0).sum(axis=1)-1
+            ratz=(lzi-sz[idz])/(sz[idz+1]-sz[idz])
+        
+        # Surround each target node with a (flattened) square/cube of source data
+        if ignore_z:
+            # 2D problem, create square
+            v0=np.array([cv[idy,idx],cv[idy,idx+1],cv[idy+1,idx],cv[idy+1,idx+1]])
+        else:
+            # 3D problem, create cube
+            v0 = np.array(
+                [cv[idz,idy,idx],cv[idz,idy,idx+1],cv[idz,idy+1,idx],cv[idz,idy+1,idx+1],
+                 cv[idz+1,idy,idx],cv[idz+1,idy,idx+1],cv[idz+1,idy+1,idx],cv[idz+1,idy+1,idx+1]]
+            )
+        
+        # Apply NaN and extrema filter if filter_nan is true (already filtered by abnormal func)
+        if filter_nan:
+            if ignore_z:
+                bxyz = np.c_[lxi,lyi]
+            else:
+                bxyz = np.c_[lxi,lyi,lzi]
+            for ii in np.arange(v0.shape[0]):
+                fpn = abs(v0[ii])>1e3
+                fpn[np.isnan(v0[ii])] = True
+                v0[ii,fpn]=scipy.interpolate.griddata(
+                    bxyz[~fpn,:],v0[ii,~fpn],bxyz[fpn,:],'nearest',rescale=~ignore_z)
+        
+        # Compute the weighted sum of the surrounding data points
+        v11=v0[0]*(1-ratx)+v0[1]*ratx
+        v12=v0[2]*(1-ratx)+v0[3]*ratx
+        v1=v11*(1-raty)+v12*raty
+        if ignore_z:
+            return v1
+        v21=v0[4]*(1-ratx)+v0[5]*ratx
+        v22=v0[6]*(1-ratx)+v0[7]*ratx
+        v2=v21*(1-raty)+v22*raty
+        vi=v1*(1-ratz)+v2*ratz
+        return vi
 
     def get_forcings(self, overwrite=False):
         """
