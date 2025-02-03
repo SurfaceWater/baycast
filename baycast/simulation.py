@@ -569,12 +569,12 @@ class Simulation(IO_GEOM, Visualization, Validation):
         vars_hycom = ['water_temp','salinity']
         vars_schism = ['temp','salt']
 
-        hdir = os.path.join(sim._parentdir,'data','HYCOM')
+        hdir = os.path.join(self._parentdir,'data','HYCOM')
         hycom_files = [os.path.join(hdir,f) for f in os.listdir(hdir)]
 
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = sim.time_start - pd.Timedelta('1 day')
-        end_date = sim.time_end + pd.Timedelta('1 day')
+        begin_date = self.time_start - pd.Timedelta('1 day')
+        end_date = self.time_end + pd.Timedelta('1 day')
 
         # Filter only files within valid time range
         hycom_files = [f for f in hycom_files if hycom_file_date(f) >= begin_date and hycom_file_date(f) <= end_date]
@@ -585,11 +585,11 @@ class Simulation(IO_GEOM, Visualization, Validation):
         ds = clip_hycom_extremes(ds)
 
         # Get SCHISM node xyz
-        lxi = sim.x % 360
-        lyi = sim.y
-        lzi0 = abs(sim.compute_zcor()).T # Positive convention
+        lxi = self.x % 360
+        lyi = self.y
+        lzi0 = abs(self.compute_zcor()).T # Positive convention
         # Find time closest to model start time
-        idt = np.argmin(abs(pd.to_datetime(ds['time'], utc=True)-sim.time_start))
+        idt = np.argmin(abs(pd.to_datetime(ds['time'], utc=True)-self.time_start))
 
         # Get HYCOM node xyz
         sx = np.array(ds['lon'][:]) % 360 # hycom lon
@@ -600,7 +600,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         # Initialize
         ts_interp = {'temp':[],'salt':[]}
         # Iterate over vertical layers
-        for k in np.arange(sim.nvrt):
+        for k in np.arange(self.nvrt):
             lzi = lzi0[k]
             #for each variable
             for m,var_h in enumerate(vars_hycom):
@@ -616,7 +616,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
 
         # Lump into node- and element-centered variables
         tr_nd = np.r_[ts_interp['temp'][None,...],ts_interp['salt'][None,...]].T
-        tr_el = tr_nd[sim.mesh[:,:3]].mean(axis=1)
+        tr_el = tr_nd[self.mesh[:,:3]].mean(axis=1)
 
         # Create NetCDF
         xrds = xr.Dataset(
@@ -625,20 +625,20 @@ class Simulation(IO_GEOM, Visualization, Validation):
                 'iths' : (['one'], np.array([0], dtype=int)),
                 'ifile' : (['one'], np.array([1], dtype=int)),
                 'nsteps_from_cold' : (['one'], np.array([0], dtype=int)),
-                'idry_e' : (['elem'], np.zeros(sim.ne, dtype=int)),
-                'idry_s' : (['side'], np.zeros(sim.ns, dtype=int)),
-                'idry' : (['node'], np.zeros(sim.nn, dtype=int)),
-                'eta2' : (['node'], np.zeros(sim.nn)),
-                'cumsum_eta' : (['node'], np.zeros(sim.nn)),
-                'we' : (['elem','nVert'], np.zeros([sim.ne,sim.nvrt])),
-                'su2' : (['side','nVert'], np.zeros([sim.ns,sim.nvrt])),
-                'sv2' : (['side','nVert'], np.zeros([sim.ns,sim.nvrt])),
-                'q2' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
-                'xl' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
-                'dfv' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
-                'dfh' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
-                'dfq1' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
-                'dfq2' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
+                'idry_e' : (['elem'], np.zeros(self.ne, dtype=int)),
+                'idry_s' : (['side'], np.zeros(self.ns, dtype=int)),
+                'idry' : (['node'], np.zeros(self.nn, dtype=int)),
+                'eta2' : (['node'], np.zeros(self.nn)),
+                'cumsum_eta' : (['node'], np.zeros(self.nn)),
+                'we' : (['elem','nVert'], np.zeros([self.ne,self.nvrt])),
+                'su2' : (['side','nVert'], np.zeros([self.ns,self.nvrt])),
+                'sv2' : (['side','nVert'], np.zeros([self.ns,self.nvrt])),
+                'q2' : (['node','nVert'], np.zeros([self.nn,self.nvrt])),
+                'xl' : (['node','nVert'], np.zeros([self.nn,self.nvrt])),
+                'dfv' : (['node','nVert'], np.zeros([self.nn,self.nvrt])),
+                'dfh' : (['node','nVert'], np.zeros([self.nn,self.nvrt])),
+                'dfq1' : (['node','nVert'], np.zeros([self.nn,self.nvrt])),
+                'dfq2' : (['node','nVert'], np.zeros([self.nn,self.nvrt])),
                 'tr_el' : (['elem','nVert','ntracers'], tr_el),
                 'tr_nd' : (['node','nVert','ntracers'], tr_nd),
                 'tr_nd0' : (['node','nVert','ntracers'], tr_nd),
@@ -669,7 +669,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         # TO-DO: Update (or replace?) these values if hot_base exists
 
         # Save to disk in relevant folder
-        xrds.to_netcdf(sim._simdir)
+        xrds.to_netcdf(self._simdir)
         return
 
     def get_forcings(self, overwrite=False):
