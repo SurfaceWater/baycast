@@ -552,79 +552,125 @@ class Simulation(IO_GEOM, Visualization, Validation):
             date = pd.to_datetime(filename[-8:],format='%Y%m%d', utc=True)
         return date
 
-    def interp_between_grids(self,cv,sx,lxi,sy,lyi,sz=None,lzi=None,filter_nan=False):
+    def write_hotstart(self):
         """
-        Function for interpolating data from a source 3D grid (e.g. HYCOM) to a target
-        grid (e.g. this SCHISM model), returning either a 2D or 1D layer depending on
-        the shape of the specified target coordinates.
+        Function creates an initialization file used to "hot start" tracers
+        in the model. Currently interpolates from HYCOM, but will need to add
+        the ability to directly use outputs from previous runs.
         
-        Used for hotstart, ocean boundary, and nudging inputs.
-        
-        Inputs
-            cv (2D or 3D array) : Actual values from the source dataset
-            sx (1D array) : X coordinates of the source dataset
-            lxi (1D array) : X coordinates of the target dataset
-            sy (1D array) : Y coordinates of the source dataset
-            lyi (1D array) : Y coordinates of the target dataset
-            sz (1D array) : Z coordinates of the source dataset, optional
-            lzi (1D array) : Z coordinates of the target dataset, optional
-            filter_nan (bool) : If true, removes NaN and extreme values > 1e3
-        Outputs
-            Returns a 1D array the same shape as lxi containing the
-                interpolated values. If input is 2D, output is likely a
-                line, and if input is 3D, output is likely a plane.
+        Inputs:
+            None, but relies on the existence of up-to-date HYCOM data in the
+            forcings folder.
+        Outputs:
+            Saves to disk a NetCDF file named "hotstart.nc" in the format
+            expected by SCHISM.
         """
-        # Used for hotstart and 3D *th.nc files
-        # lxi, lyi, and lzi generally differ between different applications
-        # sx,sy,sz are usually the same but can vary in time
-        if lzi is None:
-            ignore_z = True
-        else:
-            ignore_z = False
-        
-        # Find the nearest data to each node
-        idx=((lxi[:,None]-sx[None,:])>=0).sum(axis=1)-1
-        ratx=(lxi-sx[idx])/(sx[idx+1]-sx[idx])
-        idy=((lyi[:,None]-sy[None,:])>=0).sum(axis=1)-1
-        raty=(lyi-sy[idy])/(sy[idy+1]-sy[idy])
-        if not ignore_z:
-            idz=((lzi[:,None]-sz[None,:])>=0).sum(axis=1)-1
-            ratz=(lzi-sz[idz])/(sz[idz+1]-sz[idz])
-        
-        # Surround each target node with a (flattened) square/cube of source data
-        if ignore_z:
-            # 2D problem, create square
-            v0=np.array([cv[idy,idx],cv[idy,idx+1],cv[idy+1,idx],cv[idy+1,idx+1]])
-        else:
-            # 3D problem, create cube
-            v0 = np.array(
-                [cv[idz,idy,idx],cv[idz,idy,idx+1],cv[idz,idy+1,idx],cv[idz,idy+1,idx+1],
-                 cv[idz+1,idy,idx],cv[idz+1,idy,idx+1],cv[idz+1,idy+1,idx],cv[idz+1,idy+1,idx+1]]
-            )
-        
-        # Apply NaN and extrema filter if filter_nan is true (already filtered by abnormal func)
-        if filter_nan:
-            if ignore_z:
-                bxyz = np.c_[lxi,lyi]
-            else:
-                bxyz = np.c_[lxi,lyi,lzi]
-            for ii in np.arange(v0.shape[0]):
-                fpn = abs(v0[ii])>1e3
-                fpn[np.isnan(v0[ii])] = True
-                v0[ii,fpn]=scipy.interpolate.griddata(
-                    bxyz[~fpn,:],v0[ii,~fpn],bxyz[fpn,:],'nearest',rescale=~ignore_z)
-        
-        # Compute the weighted sum of the surrounding data points
-        v11=v0[0]*(1-ratx)+v0[1]*ratx
-        v12=v0[2]*(1-ratx)+v0[3]*ratx
-        v1=v11*(1-raty)+v12*raty
-        if ignore_z:
-            return v1
-        v21=v0[4]*(1-ratx)+v0[5]*ratx
-        v22=v0[6]*(1-ratx)+v0[7]*ratx
-        v2=v21*(1-raty)+v22*raty
-        vi=v1*(1-ratz)+v2*ratz
-        return vi
+        # Variables to be interpolated
+        vars_hycom = ['water_temp','salinity']
+        vars_schism = ['temp','salt']
+
+        hdir = os.path.join(sim._parentdir,'data','HYCOM')
+        hycom_files = [os.path.join(hdir,f) for f in os.listdir(hdir)]
+
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = sim.time_start - pd.Timedelta('1 day')
+        end_date = sim.time_end + pd.Timedelta('1 day')
+
+        # Filter only files within valid time range
+        hycom_files = [f for f in hycom_files if hycom_file_date(f) >= begin_date and hycom_file_date(f) <= end_date]
+
+        # Load hycom files to get dimensions
+        ds = xr.open_mfdataset(hycom_files)
+        # Filter any bad data
+        ds = clip_hycom_extremes(ds)
+
+        # Get SCHISM node xyz
+        lxi = sim.x % 360
+        lyi = sim.y
+        lzi0 = abs(sim.compute_zcor()).T # Positive convention
+        # Find time closest to model start time
+        idt = np.argmin(abs(pd.to_datetime(ds['time'], utc=True)-sim.time_start))
+
+        # Get HYCOM node xyz
+        sx = np.array(ds['lon'][:]) % 360 # hycom lon
+        sy = np.array(ds['lat'][:]) # hycom lat
+        sz = np.array(ds['depth'][:]) # hycom depth
+        lzi0[lzi0>=sz.max()] = sz.max()-1e-6 # adjust model z-coord to not exceed hycom depth
+
+        # Initialize
+        ts_interp = {'temp':[],'salt':[]}
+        # Iterate over vertical layers
+        for k in np.arange(sim.nvrt):
+            lzi = lzi0[k]
+            #for each variable
+            for m,var_h in enumerate(vars_hycom):
+                # Get array of values at time_0 and interpolate
+                cv = np.array(ds[var_h][idt,:,:,:])
+                layer = interp_between_grids(cv,sx,lxi,sy,lyi,sz,lzi,True)
+                # Save interpolated layer
+                ts_interp[vars_schism[m]].append(layer)
+
+        # Convert to arrays
+        for var_s in vars_schism:
+            ts_interp[var_s] = np.array(ts_interp[var_s])
+
+        # Lump into node- and element-centered variables
+        tr_nd = np.r_[ts_interp['temp'][None,...],ts_interp['salt'][None,...]].T
+        tr_el = tr_nd[sim.mesh[:,:3]].mean(axis=1)
+
+        # Create NetCDF
+        xrds = xr.Dataset(
+            data_vars = {
+                'time' : (['one'], np.array([0], dtype=float)),
+                'iths' : (['one'], np.array([0], dtype=int)),
+                'ifile' : (['one'], np.array([1], dtype=int)),
+                'nsteps_from_cold' : (['one'], np.array([0], dtype=int)),
+                'idry_e' : (['elem'], np.zeros(sim.ne, dtype=int)),
+                'idry_s' : (['side'], np.zeros(sim.ns, dtype=int)),
+                'idry' : (['node'], np.zeros(sim.nn, dtype=int)),
+                'eta2' : (['node'], np.zeros(sim.nn)),
+                'cumsum_eta' : (['node'], np.zeros(sim.nn)),
+                'we' : (['elem','nVert'], np.zeros([sim.ne,sim.nvrt])),
+                'su2' : (['side','nVert'], np.zeros([sim.ns,sim.nvrt])),
+                'sv2' : (['side','nVert'], np.zeros([sim.ns,sim.nvrt])),
+                'q2' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
+                'xl' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
+                'dfv' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
+                'dfh' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
+                'dfq1' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
+                'dfq2' : (['node','nVert'], np.zeros([sim.nn,sim.nvrt])),
+                'tr_el' : (['elem','nVert','ntracers'], tr_el),
+                'tr_nd' : (['node','nVert','ntracers'], tr_nd),
+                'tr_nd0' : (['node','nVert','ntracers'], tr_nd),
+            }
+        )
+
+        # Add some attributes
+        for dv in xrds.data_vars:
+            xrds[dv].attrs = {'dimnname' : list(xrds[dv].dims)}
+        xrds.attrs = {
+            'file_format' : 'NETCDF4',
+            'dimname' : list(xrds.dims),
+            'dims' : [xrds.dims[d] for d in xrds.dims],
+            'vars' : list(xrds.data_vars),
+            'title': 'SCHISM hotstart file',
+            'intitution': 'Texas Water Development Board',
+            'source': 'HYCOM',
+            'creator_name': 'Kyle Wright',
+            'creator_email': 'Kyle.Wright at twdb.texas.gov',
+            'Conventions': 'Not CF Compliant',
+            'summary': 'hotstart file for initializing TWDB SCHISM model',
+            'history': 'Data interpolated from HYCOM results nearest to model initialization time',
+            'references': 'https://schism-dev.github.io/schism/master/index.html',
+            'keywords': 'SCHISM, hydrodynamic model, coastal, estuary, Texas',
+            'license': 'Freely Distributed'
+        }
+
+        # TO-DO: Update (or replace?) these values if hot_base exists
+
+        # Save to disk in relevant folder
+        xrds.to_netcdf(sim._simdir)
+        return
 
     def get_forcings(self, overwrite=False):
         """
