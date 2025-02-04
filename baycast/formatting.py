@@ -72,7 +72,7 @@ class IO_GEOM():
             x (array) : Longitude or Easting coordinates
             y (array) : Latitude or Northing coordinates
             {variable} (array) : Values at each node. If reading hgrid, these values are bathymetric
-                bed elevations (in the positive downwards convention, i.e. distance below 0)
+                bed elevations (in the positive upwards convention, i.e. relative to datum)
             i34 (array) : Indicates which elements are triangles (3) or quads (4)
             mesh (array) : Mesh connectivity. Triangular cells have a filler value of -2 
                 in the last column. (Note: In pylib, variable is named "elnode")
@@ -299,6 +299,41 @@ class IO_GEOM():
                                     return_inverse=True)
         self.ns = len(sind)
         return
+
+    def interp_node_to_elem(self, value=None):
+        """
+        Interpolate node values to element values. Converts bathy by default.
+        Adapted from pylib.
+        
+        Inputs:
+            value (array, optional) : Node-centered array to convert to elements
+        Outputs:
+            Numpy array of element-centered values
+        """
+        if value is None:
+            value = self.bathy # Use bathy by default
+        
+        # Do some dimension sorting
+        dms = [*value.shape]
+        ip = dms.index(sim.nn)
+        idm = np.arange(len(dms))
+        dms[ip] = sim.ne
+        
+        if len(dms)>1:
+            idm[0] = ip
+            idm[ip] = 0
+            dms[0] = dms[ip]
+            dms[ip] = dms[0]
+        
+        # Reorient the data and avg over nodes around each element
+        fp3 = sim.i34==3
+        fp4 = ~fp3
+        value = value.transpose(idm)
+        value_elem = np.zeros(dms)
+        value_elem[fp3] = value[sim.mesh[fp3,:3]].mean(axis=1)
+        value_elem[fp4] = value[sim.mesh[fp4]].mean(axis=1)
+        
+        return value_elem.transpose(idm)
 
     def get_bbox(self, buffer=0):
         """

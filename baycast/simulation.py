@@ -51,6 +51,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self._parentdir = config._parentdir
         self._simdir = config._simdir
         self.SED = config.SED
+        self.use_hotbase = config.use_hotbase
         
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
@@ -582,7 +583,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         # Load hycom files to get dimensions
         ds = xr.open_mfdataset(hycom_files)
         # Filter any bad data
-        ds = clip_hycom_extremes(ds)
+        ds = self.clip_hycom_extremes(ds)
 
         # Get SCHISM node xyz
         lxi = self.x % 360
@@ -606,7 +607,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
             for m,var_h in enumerate(vars_hycom):
                 # Get array of values at time_0 and interpolate
                 cv = np.array(ds[var_h][idt,:,:,:])
-                layer = interp_between_grids(cv,sx,lxi,sy,lyi,sz,lzi,True)
+                layer = self.interp_between_grids(cv,sx,lxi,sy,lyi,sz,lzi,True)
                 # Save interpolated layer
                 ts_interp[vars_schism[m]].append(layer)
 
@@ -666,11 +667,59 @@ class Simulation(IO_GEOM, Visualization, Validation):
             'license': 'Freely Distributed'
         }
 
-        # TO-DO: Update (or replace?) these values if hot_base exists
+        # Update with hotbase
+        if self.use_hotbase is True:
+            xrds = self.update_with_hotbase(xrds)
 
         # Save to disk in relevant folder
-        xrds.to_netcdf(self._simdir)
+        xrds.to_netcdf(os.path.join(self._simdir,'hotstart.nc'))
         return
+
+    def update_with_hotbase(self,xrds):
+        """
+        Function updates the hotstart.nc file with values from a previous
+        run's "hotbase" file. Only applied to the top config.hotbase_co_depth
+        layers of water, below which HYCOM is used.
+        
+        Inputs:
+            xrds (xarray dataset) : hotstart.nc file to update
+        Outputs:
+            The same input dataset updated with values from hotbase
+        """
+        # TO-DO: Need to determine general hotbase_file path
+        hotbase_file = os.path.join(self._parentdir,'outputs','2018_sz_40layer.npz')
+        # be careful of nan values in hotbase
+        try:
+            prev_tracers = xr.load_dataset(hotbase_file)
+        except:
+            prev_tracers = np.load(hotbase_file)
+
+        # Initialize some variables
+        mxy = np.c_[prev_tracers['x'], prev_tracers['y']]
+        bxy = np.c_[self.x, self.y]
+        fp = abs(self.bathy)<=config.hotbase_co_depth
+
+        # Loop through vertical layers
+        for k in np.arange(self.nvrt):
+            # currently only surface layer is used (why?)
+            tmptemp = prev_tracers['temp'][:,-1] # [:,min(len(prev_tracers['temp'][0])-1,k)]
+            tmpsalt = prev_tracers['salt'][:,-1] # [:,min(len(prev_tracers['salt'][0])-1,k)]
+            
+            # Don't use extreme values
+            mfp=(abs(tmptemp)<99)*(abs(tmpsalt)<99)
+            
+            # Update node values
+            xrds['tr_nd'].values[fp,k,0] = scipy.interpolate.griddata(
+                mxy[mfp], tmptemp[mfp], bxy[fp], 'nearest', rescale=True)
+            xrds['tr_nd'].values[fp,k,1] = scipy.interpolate.griddata(
+                mxy[mfp], tmpsalt[mfp], bxy[fp], 'nearest', rescale=True)
+            # Update element values
+            xrds['tr_el'][:,k,0] = self.interp_node_to_elem(xrds['tr_nd'].values[:,k,0]) # to element
+            xrds['tr_el'][:,k,1] = self.interp_node_to_elem(xrds['tr_nd'].values[:,k,1]) # to element
+
+        xrds['tr_nd0'] = xrds['tr_nd']
+
+        return xrds
 
     def get_forcings(self, overwrite=False):
         """
