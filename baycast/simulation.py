@@ -8,6 +8,7 @@ import numpy as np
 import xarray as xr
 import pandas as pd
 import matplotlib.pyplot as plt
+import scipy
 from . import config
 from .formatting import IO_GEOM
 from .visualization import Visualization
@@ -154,6 +155,24 @@ class Simulation(IO_GEOM, Visualization, Validation):
         return
 
     # Lumped Operations
+    def get_forcings(self, overwrite=False):
+        """
+        Bulk download all forcings at default locations.
+        
+        **Optional Inputs**
+            local (bool) : If local is true, only downloads forcings for local bay.
+                Requires local settings to be set.
+            overwrite (bool) : Optional flag to overwrite any existing files on disk
+        **Outputs**
+            Saves all forcings files to disk in relevant data folder.
+        """
+        NOAA.get_dataset('waterlevels', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
+        NOAA.get_dataset('tidepredictions', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
+        NOAA.get_dataset('winds', self, IDs=NOAA_IDs_wind, overwrite=overwrite)
+        USGS.get_dataset('streamflow', self, IDs=USGS_IDs, overwrite=overwrite)
+        NAM.get_dataset('winds', self, overwrite=overwrite)
+        return
+
     def preprocess(self, on_disk=True):
         """
         Convenience wrapper which handles all necessary model pre-processing,
@@ -493,7 +512,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         ap = np.array(ap).transpose([1,0,3,2])
         return ap
 
-    def screen_hycom_abnormal(self,ds):
+    def clip_hycom_extremes(self,ds):
         """
         Screen extreme values in hycom files. Specifically enforces a valid
         range for temperature [0,40], salinity [0,40], wse [-2,2], and
@@ -575,10 +594,10 @@ class Simulation(IO_GEOM, Visualization, Validation):
 
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.time_start - pd.Timedelta('1 day')
-        end_date = self.time_end + pd.Timedelta('1 day')
+        end_date = self.time_start + pd.Timedelta('1 day')
 
         # Filter only files within valid time range
-        hycom_files = [f for f in hycom_files if hycom_file_date(f) >= begin_date and hycom_file_date(f) <= end_date]
+        hycom_files = [f for f in hycom_files if self.hycom_file_date(f) >= begin_date and self.hycom_file_date(f) <= end_date]
 
         # Load hycom files to get dimensions
         ds = xr.open_mfdataset(hycom_files)
@@ -599,7 +618,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
         lzi0[lzi0>=sz.max()] = sz.max()-1e-6 # adjust model z-coord to not exceed hycom depth
 
         # Initialize
-        ts_interp = {'temp':[],'salt':[]}
+        ts_interp = {}
+        [exec("ts_interp['{}']=[]".format(i)) for i in vars_schism]
         # Iterate over vertical layers
         for k in np.arange(self.nvrt):
             lzi = lzi0[k]
@@ -721,22 +741,164 @@ class Simulation(IO_GEOM, Visualization, Validation):
 
         return xrds
 
-    def get_forcings(self, overwrite=False):
+    def write_BC(self):
         """
-        Bulk download all forcings at default locations.
-        
-        **Optional Inputs**
-            local (bool) : If local is true, only downloads forcings for local bay.
-                Requires local settings to be set.
-            overwrite (bool) : Optional flag to overwrite any existing files on disk
-        **Outputs**
-            Saves all forcings files to disk in relevant data folder.
+        Function to generate BC {var}.th.nc files. Data interpolated
+        to model boundary from HYCOM outputs.
+
+        Inputs:
+            None, but relies on the existence of up-to-date HYCOM data in
+            the forcings folder.
+        Outputs:
+            Saves to disk the NetCDF files named "*.th.nc" in the format
+            expected by SCHISM.
         """
-        NOAA.get_dataset('waterlevels', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
-        NOAA.get_dataset('tidepredictions', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
-        NOAA.get_dataset('winds', self, IDs=NOAA_IDs_wind, overwrite=overwrite)
-        USGS.get_dataset('streamflow', self, IDs=USGS_IDs, overwrite=overwrite)
-        NAM.get_dataset('winds', self, overwrite=overwrite)
+        # Variables for each file
+        filenames = ['elev2D.th.nc','TEM_3D.th.nc','SAL_3D.th.nc','uv3D.th.nc']
+        vars_hycom = ['surf_el','water_temp','salinity',['water_u','water_v']] # variable names in hycom
+        vars_schism = ['elev','temp','salt',['u','v']] # variable names in schism
+
+        hdir = os.path.join(self._parentdir,'data','HYCOM')
+        hycom_files = [os.path.join(hdir,f) for f in os.listdir(hdir)]
+
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = self.time_start
+        end_date = self.time_end + pd.Timedelta('1 day')
+
+        # Filter only files within valid time range
+        hycom_files = [f for f in hycom_files if self.hycom_file_date(f) >= begin_date and self.hycom_file_date(f) <= end_date]
+
+        # Load hycom files to get dimensions
+        # TO-DO: This command won't work well at HYCOM version breaks, fix later with loop
+        ds = xr.open_mfdataset(hycom_files)
+        # Filter any bad data
+        ds = self.clip_hycom_extremes(ds)
+
+        # Get SCHISM boundary node xyz
+        # 2D grid for wse
+        lxi0 = self.x[self.iobn[0]] % 360
+        lyi0 = self.y[self.iobn[0]]
+        # 3D grid for everything else
+        lxi = np.tile(lxi0,[self.nvrt,1]).T.ravel()
+        lyi = np.tile(lyi0,[self.nvrt,1]).T.ravel()
+        lzi = abs(self.compute_zcor()[self.iobn[0]].ravel()) # Positive convention
+
+        # Get HYCOM node xyz
+        sx = np.array(ds['lon'][:]) % 360 # hycom lon
+        sy = np.array(ds['lat'][:]) # hycom lat
+        sz = np.array(ds['depth'][:]) # hycom depth
+        lzi[lzi>=sz.max()] = sz.max()-1e-6 # adjust model z-coord to not exceed hycom depth
+
+        # Target times
+        dti = DataSource._initialize_datetime_df(begin_date, end_date, "3H")
+
+        # for each filename
+        for fn,filename in enumerate(filenames):
+            # Variables which go in that file
+            vars_h = vars_hycom[fn]
+            vars_s = vars_schism[fn]
+            if isinstance(vars_h,str):
+                vars_h = [vars_h]
+                vars_s = [vars_s]
+            # Initialize for storage
+            ts_interp = {'time':[]}
+            [exec("ts_interp['{}']=[]".format(i)) for i in vars_s]
+            # Get the name of the time variable, which can vary
+            time_name = ds[vars_h[0]].dims[0]
+            # Get datetimes for that variable in UTC
+            hycom_times = pd.to_datetime(ds[time_name], utc=True)
+
+            # for each time
+            for target_time in dti.index:
+                try:
+                    # Find the time index in the HYCOM data
+                    tt = int(np.argwhere(hycom_times==target_time))
+                    ts_interp['time'].append(tt)
+
+                    # for each variable in that filename
+                    for sk,var_h in enumerate(vars_h):
+                        # Grab data for that time
+                        cv = np.array(ds[var_h][tt])
+                        if vars_s[sk]=='elev':
+                            # If 2D, ignore z
+                            bc_t = self.interp_between_grids(
+                                cv,sx,lxi0,sy,lyi0,filter_nan=True)
+                        else:
+                            # If 3D, include z
+                            bc_t = self.interp_between_grids(
+                                cv,sx,lxi,sy,lyi,sz,lzi,True)
+                        # Save interpolated layer
+                        ts_interp[vars_s[sk]].append(bc_t)
+                except:
+                    # Time must not be available in HYCOM results
+                    pass
+
+            # Convert all variables to arrays
+            [exec("ts_interp['{}']=np.array(ts_interp['{}'])".format(
+                i,i)) for i in ts_interp.keys()]
+
+            # Interp in time if any data was missing
+            if len(ts_interp['time'])!=len(dti):
+                for var_s in vars_s:
+                    ts_interp[var_s] = scipy.interpolate.interp1d(
+                        hycom_times[ts_interp['time']],
+                        ts_interp[var_s], axis=0)(dti.index)
+
+            # TO-DO: Low pass filter the data
+            # svi = pylib.lpfilt(svi,dt,0.5)
+
+            # Convert times to seconds
+            ts_interp['time'] = DataSource._to_float(
+                hycom_times[ts_interp['time']], dti.index[0])
+            # Reshape the data
+            [exec("ts_interp['{}']=ts_interp['{}'].reshape([{},{},{}])".format(
+                i,i,len(dti),self.nobn,self.nvrt)) for i in vars_s if i!='elev']
+
+            # Package dataset into appropriate shapes for NetCDF
+            if 'elev' in filename:
+                time_series = ts_interp['elev'][...,None,None] + config.boundary_wse_offset
+            elif 'uv' in filename:
+                time_series = np.c_[ts_interp['u'][...,None],ts_interp['v'][...,None]]
+            else:
+                time_series = ts_interp[vars_s[0]][...,None]
+
+            # Create NetCDF
+            xrds = xr.Dataset(
+                coords = {'time' : (['time'], ts_interp['time'])},
+                data_vars = {
+                    'time_step' : (['one'], np.array([10800.])),
+                    'time_series' : (['time','nOpenBndNodes',
+                                      'nLevels','nComponents'], time_series)
+                }
+            )
+            xrds['time'].attrs = {
+                'standard_name': 'time',
+                'long_name': 'simulation time in seconds',
+                'units': 'seconds since {t}'.format(
+                    t=self.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
+            }
+            xrds['time_step'].attrs = {'long_name': 'time step in seconds'}
+            xrds['time_series'].attrs = {'variable': filename.split('.')[0]}
+            xrds.attrs = {
+                'file_format' : 'NETCDF4',
+                'dimname' : list(xrds.dims),
+                'dims' : [xrds.dims[d] for d in xrds.dims],
+                'vars' : list(xrds.data_vars),
+                'title': 'SCHISM boundary condition file',
+                'intitution': 'Texas Water Development Board',
+                'source': 'HYCOM',
+                'creator_name': 'Kyle Wright',
+                'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                'Conventions': 'Not CF Compliant',
+                'summary': 'boundary condition file for forcing TWDB SCHISM model',
+                'history': 'Data interpolated from HYCOM results to boundary nodes',
+                'references': 'https://schism-dev.github.io/schism/master/index.html',
+                'keywords': 'SCHISM, hydrodynamic model, coastal, estuary, Texas',
+                'license': 'Freely Distributed'
+            }
+
+            # Save to disk in relevant folder
+            xrds.to_netcdf(os.path.join(self._simdir,filename))
         return
 
     def add_inflows(self, inflow_settings=None):

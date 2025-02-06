@@ -29,6 +29,7 @@ datum = 'NAVD' # Options are MSL or NAVD
 units = 'metric' # Options are english and metric
 tide_names = ['O1','K1','Q1','P1','M2','S2','K2','N2']
 tide_co_depth = 50 # Cut-off depth for applying tide potential
+boundary_wse_offset = 0.4 # Constant elevation to be added to water surf elev at BC
 use_hotbase = False # Whether to initialize hotstart from previous run
 hotbase_co_depth = 20 # Cut-off depth for initializing with hotbase from previous run
 prefer_filtered_Q = True # Prefer "tidally filtered" discharge from USGS if available?

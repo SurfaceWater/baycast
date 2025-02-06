@@ -7,6 +7,7 @@ import numpy as np
 import xarray as xr
 import shutil
 import pandas as pd
+import scipy
 from . import config
 from . import forcings
 from .data_sources import DataSource
