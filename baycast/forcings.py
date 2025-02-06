@@ -10,9 +10,6 @@ import xarray as xr
 import datetime as dt
 import os
 import glob
-import requests
-import noaa_coops as nc
-import dataretrieval.nwis as nwis
 from . import config
 from .data_sources import DataSource
 
@@ -23,6 +20,195 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 #---------------------------------------------
 # Classes for adding forcings to simulations
 #---------------------------------------------
+class Tides():
+    """
+    Class for adding tidal boundary conditions to a SCHISM model
+    Files updated: bctides.in
+    """
+    def __init__(self, simulation, **kwargs):
+        """
+        Initialize a Tide object
+        """
+        self.simulation = simulation
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+
+    def __str__(self):
+        return 'tide'
+
+    def generate(self):
+        # Run all processing steps and generate the files
+        return
+
+class Ocean():
+    """
+    Class for adding oceanic boundary conditions to a SCHISM model
+    Files updated: *.th.nc, *.nu.nc
+    """
+    def __init__(self, simulation, **kwargs):
+        """
+        Initialize an Ocean object
+        """
+        self.simulation = simulation
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+
+    def __str__(self):
+        return 'ocean'
+
+class Meteorology():
+    """
+    Class for adding meteorology to a SCHISM model
+    Files updated: sflux/*.nc
+    """
+    def __init__(self, simulation, **kwargs):
+        """
+        Initialize a Meteorology object
+        """
+        self.simulation = simulation
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+
+    def __str__(self):
+        return 'met'
+
+class Inflows():
+    """
+    Class for adding fluvial inflows to a SCHISM model
+    Files updated: source.nc
+    """
+    def __init__(self, simulation, **kwargs):
+        """
+        Initialize a Tide object
+        """
+        self.simulation = simulation
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+
+    def __str__(self):
+        return 'inflows'
+
+class Hotstart():
+    """
+    Class for applying a "hotstart" to a SCHISM model
+    Files updated: hotstart.nc
+    """
+    def __init__(self, simulation, **kwargs):
+        """
+        Initialize a Hotstart object
+        """
+        self.simulation = simulation
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+
+    def __str__(self):
+        return 'hotstart'
+
+class Tide():
+    """
+    Class for adding tidal boundary conditions to TxBLEND simulations
+    """
+    def __init__(self, station_ID, hours_blended=72, **kwargs):
+        """
+        Initializes tidal boundary object
+        
+        **Required Inputs**
+            station_ID (str) : NOAA station ID to use for tides, both measurements and predictions
+            hours_blended (float) : Number of hours over which we blend the tidal observations and predictions
+        **Optional Inputs**
+            vert_offset (float) : Vertical offset by which to increase or decrease water level. Default none.
+            time_offset (str) : Time by which to offset the tidal signal to correct for difference
+                in location between station and boundary, expressed as a string readable by pandas.Timedelta().
+                For example, "45 min" will shift tidal signal 45 minutes earlier. Default none.
+            _datadir (str) : Path to simulation forcings data
+        """
+        self.station_ID = station_ID
+        self.hours_blended = hours_blended
+        # Set any other tide attributes
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+        
+        self._initialize_NOAA_tide() # Initialize tidal BC
+
+    def _initialize_NOAA_tide(self):
+        """
+        Initialize a tidal boundary using NOAA observations + predictions
+        Current steps are: (1) correct for offset between water levels and tide predictions,
+        (2) blend the two over the specified blend window, (3) combine, (4) interpolate any NaNs
+        """
+        # Read downloaded tide data, making sure to parse datetimes
+        filename_NOAA_wse = glob.glob(os.path.join(self._datadir,r'wse_NOAA*.csv'))[0]
+        obs = pd.read_csv(filename_NOAA_wse, index_col='datetime',
+                         parse_dates=True, infer_datetime_format=True)
+        obs.rename(columns={self.station_ID: 'waterlevels'}, inplace=True)
+        filename_NOAA_pred = glob.glob(os.path.join(self._datadir,r'pred_NOAA*.csv'))[0]
+        pred = pd.read_csv(filename_NOAA_pred, index_col='datetime',
+                           parse_dates=True, infer_datetime_format=True)
+        pred.rename(columns={self.station_ID: 'tidepred'}, inplace=True)
+        
+        data = pred[['tidepred']].join(obs[['waterlevels']]) # Combine into one dataframe
+        
+        # Correct for time offset
+        if getattr(self,'time_offset',None) is not None:
+            data.index = data.index - pd.Timedelta(self.time_offset)
+        
+        # Find average offset between observations and predictions over this window
+        self.pred_offset = np.nanmedian(data['waterlevels'] - data['tidepred'])
+        data['tidepred_offset'] = data['tidepred'] + self.pred_offset
+        
+        # Create epoch array of standard integer hours since initial time
+        data['epoch'] = (data.index - data.index[0]) // pd.Timedelta("1 hr")
+        
+        # Find last valid observation, and work out from that the hours to blend
+        last_valid_time = data['waterlevels'].last_valid_index()
+        end_blend = float(data[data.index == last_valid_time]['epoch'])
+        begin_blend = end_blend - self.hours_blended
+        
+        # Generate array of weights ranging from 0 to 1 over blend window
+        weight=(np.arange(begin_blend,end_blend+1,1)-begin_blend)/(end_blend-begin_blend)
+        
+        # Blend tide predictions and observations using weight array
+        mask = (data['epoch'] >= begin_blend) & (data['epoch'] <= end_blend)
+        tp = data[mask]['tidepred_offset'].to_numpy()
+        wl = data[mask]['waterlevels'].to_numpy()
+        blended = tp*weight + wl*(1-weight)
+        
+        # Add back into dataframe
+        data['blended'] = data['waterlevels'] # copy raw waterlevels
+        data.loc[data['epoch'] >= end_blend, 'blended'] = \
+            data.loc[data['epoch'] >= end_blend, 'tidepred_offset'] # replace future with predictions
+        data.loc[mask, 'blended'] = blended # replace blended window with blended water levels
+        
+        # Save to attribute, get rid of other columns, eliminate NaNs
+        self.data = data['blended'].interpolate(method='linear')
+        # End init
+
+    def wse(self, year=None, month=None, day=None, hour=None, date=None):
+        """
+        Function to return the tidal water surface elevation for
+        this boundary at the given date.
+        
+        **Inputs**
+            year, month, day, hour (int) : Datetime at which to return water level
+            date (datetime object) : optionally provide pre-existing datetime object
+        **Outputs**
+            wsurf (float) : Water surface elevation at that time
+        """
+        # Filter for the date we're looking for
+        if date is None:
+            date = dt.datetime(year, month, day, hour)
+        # Grab water level nearest to that time
+        row = self.data.iloc[self.data.index.get_indexer([date], method='nearest')]
+        wsurf = float(row.values)
+        # Modify value if needed
+        wsurf += getattr(self,'vert_offset',0)
+        return wsurf
+
 class Inflow():
     """
     Class for adding discharge inflows to TxBLEND simulations
@@ -167,108 +353,6 @@ class Inflow():
             flow += getattr(self,'adcon',0)
             flow *= getattr(self,'factr',1)
             return round(flow)
-
-
-class Tide():
-    """
-    Class for adding tidal boundary conditions to TxBLEND simulations
-    """
-    def __init__(self, station_ID, hours_blended=72, **kwargs):
-        """
-        Initializes tidal boundary object
-        
-        **Required Inputs**
-            station_ID (str) : NOAA station ID to use for tides, both measurements and predictions
-            hours_blended (float) : Number of hours over which we blend the tidal observations and predictions
-        **Optional Inputs**
-            vert_offset (float) : Vertical offset by which to increase or decrease water level. Default none.
-            time_offset (str) : Time by which to offset the tidal signal to correct for difference
-                in location between station and boundary, expressed as a string readable by pandas.Timedelta().
-                For example, "45 min" will shift tidal signal 45 minutes earlier. Default none.
-            _datadir (str) : Path to simulation forcings data
-        """
-        self.station_ID = station_ID
-        self.hours_blended = hours_blended
-        # Set any other tide attributes
-        for attr, value in kwargs.items():
-            setattr(self,attr,value)
-        
-        self._initialize_NOAA_tide() # Initialize tidal BC
-
-    def _initialize_NOAA_tide(self):
-        """
-        Initialize a tidal boundary using NOAA observations + predictions
-        Current steps are: (1) correct for offset between water levels and tide predictions,
-        (2) blend the two over the specified blend window, (3) combine, (4) interpolate any NaNs
-        """
-        # Read downloaded tide data, making sure to parse datetimes
-        filename_NOAA_wse = glob.glob(os.path.join(self._datadir,r'wse_NOAA*.csv'))[0]
-        obs = pd.read_csv(filename_NOAA_wse, index_col='datetime',
-                         parse_dates=True, infer_datetime_format=True)
-        obs.rename(columns={self.station_ID: 'waterlevels'}, inplace=True)
-        filename_NOAA_pred = glob.glob(os.path.join(self._datadir,r'pred_NOAA*.csv'))[0]
-        pred = pd.read_csv(filename_NOAA_pred, index_col='datetime',
-                           parse_dates=True, infer_datetime_format=True)
-        pred.rename(columns={self.station_ID: 'tidepred'}, inplace=True)
-        
-        data = pred[['tidepred']].join(obs[['waterlevels']]) # Combine into one dataframe
-        
-        # Correct for time offset
-        if getattr(self,'time_offset',None) is not None:
-            data.index = data.index - pd.Timedelta(self.time_offset)
-        
-        # Find average offset between observations and predictions over this window
-        self.pred_offset = np.nanmedian(data['waterlevels'] - data['tidepred'])
-        data['tidepred_offset'] = data['tidepred'] + self.pred_offset
-        
-        # Create epoch array of standard integer hours since initial time
-        data['epoch'] = (data.index - data.index[0]) // pd.Timedelta("1 hr")
-        
-        # Find last valid observation, and work out from that the hours to blend
-        last_valid_time = data['waterlevels'].last_valid_index()
-        end_blend = float(data[data.index == last_valid_time]['epoch'])
-        begin_blend = end_blend - self.hours_blended
-        
-        # Generate array of weights ranging from 0 to 1 over blend window
-        weight=(np.arange(begin_blend,end_blend+1,1)-begin_blend)/(end_blend-begin_blend)
-        
-        # Blend tide predictions and observations using weight array
-        mask = (data['epoch'] >= begin_blend) & (data['epoch'] <= end_blend)
-        tp = data[mask]['tidepred_offset'].to_numpy()
-        wl = data[mask]['waterlevels'].to_numpy()
-        blended = tp*weight + wl*(1-weight)
-        
-        # Add back into dataframe
-        data['blended'] = data['waterlevels'] # copy raw waterlevels
-        data.loc[data['epoch'] >= end_blend, 'blended'] = \
-            data.loc[data['epoch'] >= end_blend, 'tidepred_offset'] # replace future with predictions
-        data.loc[mask, 'blended'] = blended # replace blended window with blended water levels
-        
-        # Save to attribute, get rid of other columns, eliminate NaNs
-        self.data = data['blended'].interpolate(method='linear')
-        # End init
-
-    def wse(self, year=None, month=None, day=None, hour=None, date=None):
-        """
-        Function to return the tidal water surface elevation for
-        this boundary at the given date.
-        
-        **Inputs**
-            year, month, day, hour (int) : Datetime at which to return water level
-            date (datetime object) : optionally provide pre-existing datetime object
-        **Outputs**
-            wsurf (float) : Water surface elevation at that time
-        """
-        # Filter for the date we're looking for
-        if date is None:
-            date = dt.datetime(year, month, day, hour)
-        # Grab water level nearest to that time
-        row = self.data.iloc[self.data.index.get_indexer([date], method='nearest')]
-        wsurf = float(row.values)
-        # Modify value if needed
-        wsurf += getattr(self,'vert_offset',0)
-        return wsurf
-
 
 class Wind():
     """
