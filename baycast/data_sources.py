@@ -943,7 +943,7 @@ class _NARR(DataSource):
             sflux_rad_3.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
                 containing downward shortwave and longwave radiation.
         """
-        basename_raw = 'NARR_{var}_{n}_%s.nc' % self.simulation.time_now.strftime('%Y%m%d')
+        basename_raw = 'NARR_{var}_{first}_{last}.nc'
         filename_raw = os.path.join(self.simulation._parentdir,'data','NARR',basename_raw)
 
         # Figure out date range for which we want data, add 1-day buffer
@@ -977,7 +977,9 @@ class _NARR(DataSource):
             for n, date_range in enumerate(date_requests):
                 try:
                     # Download file from THREDDS
-                    filename_var = filename_raw.format(var=var, n=n)
+                    filename_var = filename_raw.format(var=var,
+                        first=date_range[0].strftime('%Y%m%d'),
+                        last=date_range[0].strftime('%Y%m%d'))
                     url = self._url_constructor(var_names[var], date_range)
                     urllib.request.urlretrieve(url, filename_var)
                 except:
