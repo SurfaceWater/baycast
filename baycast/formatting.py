@@ -316,9 +316,9 @@ class IO_GEOM():
         
         # Do some dimension sorting
         dms = [*value.shape]
-        ip = dms.index(sim.nn)
+        ip = dms.index(self.nn)
         idm = np.arange(len(dms))
-        dms[ip] = sim.ne
+        dms[ip] = self.ne
         
         if len(dms)>1:
             idm[0] = ip
@@ -327,12 +327,12 @@ class IO_GEOM():
             dms[ip] = dms[0]
         
         # Reorient the data and avg over nodes around each element
-        fp3 = sim.i34==3
+        fp3 = self.i34==3
         fp4 = ~fp3
         value = value.transpose(idm)
         value_elem = np.zeros(dms)
-        value_elem[fp3] = value[sim.mesh[fp3,:3]].mean(axis=1)
-        value_elem[fp4] = value[sim.mesh[fp4]].mean(axis=1)
+        value_elem[fp3] = value[self.mesh[fp3,:3]].mean(axis=1)
+        value_elem[fp4] = value[self.mesh[fp4]].mean(axis=1)
         
         return value_elem.transpose(idm)
 
