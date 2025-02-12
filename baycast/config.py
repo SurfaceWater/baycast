@@ -33,6 +33,9 @@ boundary_wse_offset = 0.4 # Constant elevation to be added to water surf elev at
 use_hotbase = False # Whether to initialize hotstart from previous run
 hotbase_co_depth = 20 # Cut-off depth for initializing with hotbase from previous run
 prefer_filtered_Q = True # Prefer "tidally filtered" discharge from USGS if available?
+met_priority_GFS = 1 # Priority level to use for GFS meteorology, higher # == higher priority
+# met_priority_HRRR = 2 # Priority level to use for HRRR meteorology, higher # == higher priority
+met_priority_NARR = 3 # Priority level to use for NARR meteorology, higher # == higher priority
 
 #---------------------------------------
 # Validation
