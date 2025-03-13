@@ -174,3 +174,4 @@ OAuth2.json
 # Large files
 *.zip
 *.nc
+outputs/*.npz

@@ -177,7 +177,7 @@ class _NOAA(DataSource):
                 observations. Only returned if output flag is True.
         """
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:
@@ -275,7 +275,7 @@ class _NOAA(DataSource):
                 prediction. Only returned if output flag is True.
         """
         # Date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         end_date = self.simulation.time_end + pd.Timedelta('1 day')
 
         # Create dataframe with datetime index
@@ -344,7 +344,7 @@ class _NOAA(DataSource):
                 directions. Only returned if output flag is True.
         """
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:
@@ -428,7 +428,7 @@ class _NOAA(DataSource):
         ID = IDs[0]
 
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:
@@ -549,7 +549,7 @@ class _NOAA(DataSource):
 
         return station_list
 
-    def _compare_data_inventory(self, station, sim_time_begin, sim_time_end):
+    def _compare_data_inventory(self, station, sim_time_start, sim_time_end):
         """
         TODO: This function does not currently work correctly
         
@@ -567,7 +567,7 @@ class _NOAA(DataSource):
                 end_date = pd.to_datetime(date_range['end_date'],
                                           infer_datetime_format = True).tz_localize('UTC')
 
-                if sim_time_begin < end_date and sim_time_end > start_date:
+                if sim_time_start < end_date and sim_time_end > start_date:
                     # Times overlap, return true
                     return True
                 else:
@@ -640,7 +640,7 @@ class _USGS(DataSource):
                 Only returned if output flag is True.
         """
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
             end = None # No need to specify
@@ -741,7 +741,7 @@ class _USGS(DataSource):
                              'For now, please iteratively call for each ID in your list.')
         
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
             end = None # No need to specify
@@ -849,7 +849,10 @@ class _GFS(DataSource):
             sflux_rad_1.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
                 containing downward shortwave and longwave radiation.
         """
-        basename_raw = 'GFS_met_%s.nc' % self.simulation.time_now.strftime('%Y%m%d')
+        first = (self.simulation.time_now - pd.to_timedelta('7 days')).normalize()
+        last = (self.simulation.time_now + pd.to_timedelta('16 days')).normalize()
+        
+        basename_raw = 'GFS_met_%s_%s.nc' % (first.strftime('%Y%m%d'), last.strftime('%Y%m%d'))
         filename_raw = os.path.join(self.simulation._parentdir,'data','GFS',basename_raw)
         
         for idx in range(len(self.servers)):
@@ -864,285 +867,30 @@ class _GFS(DataSource):
                 continue
         else:
             raise Exception('All servers for GFS download failed')
-        
-        # Open file and reformat variables
-        met = xr.open_dataset(filename_raw)
-        met = met.rename({v: k for k, v in self.var_names.items()})
-        lat = np.tile(met['latitude'], (len(met['longitude']), 1)).transpose(1,0)
-        lon = np.tile(met['longitude'] - 360, (len(met['latitude']), 1))
-        time_name = met['uwind'].dims[0]
-        base_date = np.array([
-            int(met[time_name][0].dt.year),
-            int(met[time_name][0].dt.month),
-            int(met[time_name][0].dt.day),
-            int(met[time_name][0].dt.hour)
-        ], dtype=np.int64)
-        
-        # Reformat files to SCHISM expectations
-        met_air = self._reformat_air(met, lat, lon, base_date)
-        met_prc = self._reformat_prc(met, lat, lon, base_date)
-        met_rad = self._reformat_rad(met, lat, lon, base_date)
-        
+
         if self.simulation.verbose:
             print("Winds successfully downloaded from GFS!")
-        if save:
-            # Save to data folder
-            basename = 'sflux_{type}_1.01.nc'
-            filename = os.path.join(self.simulation._parentdir,'data','GFS',basename)
-            
-            met_air.to_netcdf(filename.format(type='air'), unlimited_dims='time')
-            met_prc.to_netcdf(filename.format(type='prc'), unlimited_dims='time')
-            met_rad.to_netcdf(filename.format(type='rad'), unlimited_dims='time')
-
-        if output:
-            return met_air, met_prc, met_rad
-        else:
-            return
+        # save is by default true, output is disabled
+        return
 
     def _url_constructor(self, server_idx=0):
-        """Construct THREDDS server URL for NAM wind data"""
-        # Requests wind direction, speed for available time range at given location
-        url = self.servers[server_idx] + 'var=' + '&var='.join(self.var_names.values()) + \
-            '&north=31&west=-98&east=-86&south=25&horizStride=1&time=all&&&accept=netcdf3&addLatLon=true'
+        """Construct THREDDS server URL for GFS met data"""
+        base_url = r'{server}var={vars}&north={north}&west={west}'+\
+            '&east={east}&south={south}&horizStride=1'+\
+            '&time=all&&&accept=netcdf3&addLatLon=true'
+
+        bbox = self.simulation.get_bbox(buffer=1)
+        bbox = [round(b) for b in bbox]
+
+        url = base_url.format(
+            server = self.servers[server_idx],
+            vars = '&var='.join(self.var_names.values()),
+            west = bbox[0],
+            east = bbox[1],
+            south = bbox[2],
+            north = bbox[3]
+        )
         return fr"{url}"
-
-    def _reformat_air(self, met, lat, lon, base_date):
-        """
-        Reformats NetCDF file into the conventions expected by SCHISM.
-        This function handles the "air" file, containing wind velocity, pressure, and temperature.
-        """
-        time_name = met['uwind'].dims[0]
-
-        met_air = xr.Dataset(
-            coords={
-                'time' : ((met[time_name] - met[time_name][0]) / pd.Timedelta("1 day")).values
-            },
-            data_vars = {
-                'lon' : (['ny_grid','nx_grid'], lon),
-                'lat' : (['ny_grid','nx_grid'], lat),
-                'uwind' : (['time','ny_grid','nx_grid'], met['uwind'][:,0,:,:].values),
-                'vwind' : (['time','ny_grid','nx_grid'], met['vwind'][:,0,:,:].values),
-                'prmsl' : (['time','ny_grid','nx_grid'], met['prmsl'].values),
-                'stmp' : (['time','ny_grid','nx_grid'], met['stmp'].values),
-                'spfh' : (['time','ny_grid','nx_grid'], met['spfh'][:,0,:,:].values)
-            }
-        )
-
-        met_air['time'].attrs = {
-            'standard_name': 'time',
-            'long_name': 'time',
-            'units': 'days since {t}'.format(t=pd.to_datetime(str(met[time_name][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
-            'base_date': base_date,
-            'coverage_content_type': 'coordinate',
-            'calendar': 'standard',
-            'axis': 'T'
-        }
-        met_air['lat'].attrs = {
-            'standard_name': 'latitude',
-            'long_name': 'nodal latitude in degrees north',
-            'units': 'degrees_north',
-            'coverage_content_type': 'coordinate',
-            'axis': 'Y'
-        }
-        met_air['lon'].attrs = {
-            'standard_name': 'longitude',
-            'long_name': 'nodal longitude in degrees east',
-            'units': 'degrees_east',
-            'coverage_content_type': 'coordinate',
-            'axis': 'X'
-        }
-        met_air['uwind'].attrs = {
-            'standard_name': 'eastward_wind',
-            'long_name': 'Surface Eastward Air Velocity (10m)',
-            'units': 'm/s',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data',
-            'reference_height': '10m'
-        }
-        met_air['vwind'].attrs = {
-            'standard_name': 'northward_wind',
-            'long_name': 'Surface Northward Air Velocity (10m)',
-            'units': 'm/s',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data',
-            'reference_height': '10m'
-        }
-        met_air['prmsl'].attrs = {
-            'standard_name': 'air_pressure_at_sea_level',
-            'long_name': 'Pressure reduced to MSL',
-            'units': 'Pa',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data'
-        }
-        met_air['stmp'].attrs = {
-            'standard_name': 'air_temperature',
-            'long_name': 'Surface Air Temperature',
-            'units': 'K',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data'
-        }
-        met_air['spfh'].attrs = {
-            'standard_name': 'specific_humidity',
-            'long_name': 'Surface Specific Humidity (2m)',
-            'units': '1',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data',
-            'reference_height': '2m'
-        }
-        met_air.attrs = met.attrs
-        met_air.attrs.update({
-            'title': 'GFS Meteorology Input File for TWDB SCHISM',
-            'intitution': 'U.S. National Weather Service',
-            'source': 'GFS Forecast',
-            'creator_name': 'Kyle Wright',
-            'creator_email': 'Kyle.Wright at twdb.texas.gov',
-            'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS wind file for SCHISM simulation',
-            'keywords': 'meteorology, winds, model, forecast',
-            'license': 'Freely Distributed'
-        })
-        return met_air
-
-    def _reformat_prc(self, met, lat, lon, base_date):
-        """
-        Reformats NetCDF file into the conventions expected by SCHISM.
-        This function handles the "prc" file, containing precipitation flux.
-        """
-        time_name = met['prate'].dims[0]
-        
-        met_prc = xr.Dataset(
-            coords={
-                'time' : ((met[time_name] - met[time_name][0]) / pd.Timedelta("1 day")).values
-            },
-            data_vars = {
-                'lon' : (['ny_grid','nx_grid'], lon),
-                'lat' : (['ny_grid','nx_grid'], lat),
-                'prate' : (['time','ny_grid','nx_grid'], met['prate'].values)
-            }
-        )
-
-        met_prc['time'].attrs = {
-            'standard_name': 'time',
-            'long_name': 'time',
-            'units': 'days since {t}'.format(t=pd.to_datetime(str(met[time_name][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
-            'base_date': base_date,
-            'coverage_content_type': 'coordinate',
-            'calendar': 'standard',
-            'axis': 'T'
-        }
-        met_prc['lat'].attrs = {
-            'standard_name': 'latitude',
-            'long_name': 'nodal latitude in degrees north',
-            'units': 'degrees_north',
-            'coverage_content_type': 'coordinate',
-            'axis': 'Y'
-        }
-        met_prc['lon'].attrs = {
-            'standard_name': 'longitude',
-            'long_name': 'nodal longitude in degrees east',
-            'units': 'degrees_east',
-            'coverage_content_type': 'coordinate',
-            'axis': 'X'
-        }
-        met_prc['prate'].attrs = {
-            'standard_name': 'precipitation_flux',
-            'long_name': 'Surface Precipitation Rate',
-            'units': 'kg/m^2/s',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data'
-        }
-        met_prc.attrs = met.attrs
-        met_prc.attrs.update({
-            'title': 'GFS Meteorology Input File for TWDB SCHISM',
-            'intitution': 'U.S. National Weather Service',
-            'source': 'GFS Forecast',
-            'creator_name': 'Kyle Wright',
-            'creator_email': 'Kyle.Wright at twdb.texas.gov',
-            'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS wind file for SCHISM simulation',
-            'keywords': 'meteorology, winds, model, forecast',
-            'license': 'Freely Distributed'
-        })
-        return met_prc
-
-    def _reformat_rad(self, met, lat, lon, base_date):
-        """
-        Reformats NetCDF file into the conventions expected by SCHISM.
-        This function handles the "rad" file, containing downward radiation.
-        """
-        
-        time_name = met['dswrf'].dims[0]
-
-        met_rad = xr.Dataset(
-            coords={
-                'time' : ((met[time_name] - met[time_name][0]) / pd.Timedelta("1 day")).values
-            },
-            data_vars = {
-                'lon' : (['ny_grid','nx_grid'], lon),
-                'lat' : (['ny_grid','nx_grid'], lat),
-                'dlwrf' : (['time','ny_grid','nx_grid'], met['dlwrf'].values),
-                'dswrf' : (['time','ny_grid','nx_grid'], met['dswrf'].values)
-            }
-        )
-
-        met_rad['time'].attrs = {
-            'standard_name': 'time',
-            'long_name': 'time',
-            'units': 'days since {t}'.format(t=pd.to_datetime(str(met[time_name][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
-            'base_date': base_date,
-            'coverage_content_type': 'coordinate',
-            'calendar': 'standard',
-            'axis': 'T'
-        }
-        met_rad['lat'].attrs = {
-            'standard_name': 'latitude',
-            'long_name': 'nodal latitude in degrees north',
-            'units': 'degrees_north',
-            'coverage_content_type': 'coordinate',
-            'axis': 'Y'
-        }
-        met_rad['lon'].attrs = {
-            'standard_name': 'longitude',
-            'long_name': 'nodal longitude in degrees east',
-            'units': 'degrees_east',
-            'coverage_content_type': 'coordinate',
-            'axis': 'X'
-        }
-        met_rad['dswrf'].attrs = {
-            'standard_name': 'surface_downwelling_shortwave_flux_in_air',
-            'long_name': 'Downward Short Wave Radiation Flux',
-            'units': 'W/m^2',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data'
-        }
-        met_rad['dlwrf'].attrs = {
-            'standard_name': 'surface_downwelling_longwave_flux_in_air',
-            'long_name': 'Downward Long Wave Radiation Flux',
-            'units': 'W/m^2',
-            'coverage_content_type': 'modelResult',
-            'coordinates': 'time lat lon',
-            'type' : 'data'
-        }
-        met_rad.attrs = met.attrs
-        met_rad.attrs.update({
-            'title': 'GFS Meteorology Input File for TWDB SCHISM',
-            'intitution': 'U.S. National Weather Service',
-            'source': 'GFS Forecast',
-            'creator_name': 'Kyle Wright',
-            'creator_email': 'Kyle.Wright at twdb.texas.gov',
-            'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS wind file for SCHISM simulation',
-            'keywords': 'meteorology, winds, model, forecast',
-            'license': 'Freely Distributed'
-        })
-        return met_rad
 
 #---------------------------------------------
 # North American Regional Reanalysis (NARR) Winds
@@ -1195,11 +943,11 @@ class _NARR(DataSource):
             sflux_rad_3.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
                 containing downward shortwave and longwave radiation.
         """
-        basename_raw = 'NARR_{var}_{n}_%s.nc' % self.simulation.time_now.strftime('%Y%m%d')
+        basename_raw = 'NARR_{var}_{first}_{last}.nc'
         filename_raw = os.path.join(self.simulation._parentdir,'data','NARR',basename_raw)
 
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:
@@ -1229,16 +977,13 @@ class _NARR(DataSource):
             for n, date_range in enumerate(date_requests):
                 try:
                     # Download file from THREDDS
-                    filename_var = filename_raw.format(var=var, n=n)
+                    filename_var = filename_raw.format(var=var,
+                        first=date_range[0].strftime('%Y%m%d'),
+                        last=date_range[0].strftime('%Y%m%d'))
                     url = self._url_constructor(var_names[var], date_range)
                     urllib.request.urlretrieve(url, filename_var)
                 except:
                     print('NARR download failed for variable %s and date range %s' % (var, date_range))
-
-        # Reformat files to SCHISM expectations
-        self._reformat_air()
-        self._reformat_prc()
-        self._reformat_rad()
 
         if self.simulation.verbose:
             print("Winds successfully downloaded from NARR!")
@@ -1247,319 +992,26 @@ class _NARR(DataSource):
 
     def _url_constructor(self, variable, date_range, server_idx=0):
         """Construct THREDDS server URL for NARR met data"""
-        base_url = '{server}/{var_level}.{year}.nc?var={var}&var=lat&var=lon&north=31&west=-98&east=-86&south=25&horizStride=1&time_start={time_begin}&time_end={time_end}&&&accept=netcdf3'
-        
+        base_url = '{server}/{var_level}.{year}.nc?var={var}'+\
+            '&var=lat&var=lon&north={north}&west={west}&east={east}&south={south}&horizStride=1'+\
+            '&time_start={time_start}&time_end={time_end}&&&accept=netcdf3'
+
+        bbox = self.simulation.get_bbox(buffer=1)
+        bbox = [round(b) for b in bbox]
+
         url = base_url.format(
             server = self.servers[server_idx],
             var_level = variable,
             year = date_range[0][0:4],
             var = variable.split('.')[0],
-            time_begin = date_range[0],
+            west = bbox[0],
+            east = bbox[1],
+            south = bbox[2],
+            north = bbox[3],
+            time_start = date_range[0],
             time_end = date_range[1]
         )
         return fr"{url}"
-
-    def _reformat_air(self):
-        """
-        Reformats NetCDF file into the conventions expected by SCHISM.
-        This function handles the "air" file, containing wind velocity, pressure, and temperature.
-        """
-        
-        files_uwind = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_uwind*.nc'))
-        files_vwind = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_vwind*.nc'))
-        files_prmsl = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_prmsl*.nc'))
-        files_stmp = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_stmp*.nc'))
-        files_spfh = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_spfh*.nc'))
-
-        basename = 'sflux_air_3.0{n}.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
-
-        for n in range(len(files_uwind)):
-            met_uwind = xr.open_dataset(files_uwind[n])
-            met_vwind = xr.open_dataset(files_vwind[n])
-            met_prmsl = xr.open_dataset(files_prmsl[n])
-            met_stmp = xr.open_dataset(files_stmp[n])
-            met_spfh = xr.open_dataset(files_spfh[n])
-
-            met_air = xr.Dataset(
-                coords={
-                    'time' : ((met_uwind['time'] - met_uwind['time'][0]) / pd.Timedelta("1 day")).values
-                },
-                data_vars = {
-                    'lon' : (['ny_grid','nx_grid'], met_uwind['lon'].values),
-                    'lat' : (['ny_grid','nx_grid'], met_uwind['lat'].values),
-                    'uwind' : (['time','ny_grid','nx_grid'], met_uwind['uwnd'].values),
-                    'vwind' : (['time','ny_grid','nx_grid'], met_vwind['vwnd'].values),
-                    'prmsl' : (['time','ny_grid','nx_grid'], met_prmsl['prmsl'].values),
-                    'stmp' : (['time','ny_grid','nx_grid'], met_stmp['air'].values),
-                    'spfh' : (['time','ny_grid','nx_grid'], met_spfh['shum'].values)
-                }
-            )
-
-            base_date = np.array([
-                int(met_uwind['time'][0].dt.year),
-                int(met_uwind['time'][0].dt.month),
-                int(met_uwind['time'][0].dt.day),
-                int(met_uwind['time'][0].dt.hour)
-            ], dtype=np.int64)
-
-            met_air['time'].attrs = {
-                'standard_name': 'time',
-                'long_name': 'time',
-                'units': 'days since {t}'.format(t=pd.to_datetime(str(met_uwind['time'][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
-                'base_date': base_date,
-                'coverage_content_type': 'coordinate',
-                'calendar': 'standard',
-                'axis': 'T'
-            }
-            met_air['lat'].attrs = {
-                'standard_name': 'latitude',
-                'long_name': 'nodal latitude in degrees north',
-                'units': 'degrees_north',
-                'coverage_content_type': 'coordinate',
-                'axis': 'Y'
-            }
-            met_air['lon'].attrs = {
-                'standard_name': 'longitude',
-                'long_name': 'nodal longitude in degrees east',
-                'units': 'degrees_east',
-                'coverage_content_type': 'coordinate',
-                'axis': 'X'
-            }
-            met_air['uwind'].attrs = met_uwind['uwnd'].attrs
-            met_air['uwind'].attrs.update({
-                'standard_name': 'eastward_wind',
-                'long_name': 'Surface Eastward Air Velocity (10m)',
-                'units': 'm/s',
-                'coverage_content_type': 'modelResult',
-                'coordinates': 'time lat lon',
-                'type' : 'data',
-                'reference_height': '10m'
-            })
-            met_air['vwind'].attrs = met_vwind['vwnd'].attrs
-            met_air['vwind'].attrs.update({
-                'standard_name': 'northward_wind',
-                'long_name': 'Surface Northward Air Velocity (10m)',
-                'units': 'm/s',
-                'coverage_content_type': 'modelResult',
-                'coordinates': 'time lat lon',
-                'type' : 'data',
-                'reference_height': '10m'
-            })
-            met_air['prmsl'].attrs = met_prmsl['prmsl'].attrs
-            met_air['prmsl'].attrs.update({
-                'standard_name': 'air_pressure_at_sea_level',
-                'long_name': 'Pressure reduced to MSL',
-                'units': 'Pa',
-                'coverage_content_type': 'modelResult',
-                'coordinates': 'time lat lon',
-                'type' : 'data'
-            })
-            met_air['stmp'].attrs = met_stmp['air'].attrs
-            met_air['stmp'].attrs.update({
-                'standard_name': 'air_temperature',
-                'long_name': 'Surface Air Temperature',
-                'units': 'K',
-                'coverage_content_type': 'modelResult',
-                'coordinates': 'time lat lon',
-                'type' : 'data'
-            })
-            met_air['spfh'].attrs = met_spfh['shum'].attrs
-            met_air['spfh'].attrs.update({
-                'standard_name': 'specific_humidity',
-                'long_name': 'Surface Specific Humidity (2m)',
-                'units': '1',
-                'coverage_content_type': 'modelResult',
-                'coordinates': 'time lat lon',
-                'type' : 'data',
-                'reference_height': '2m'
-            })
-            met_air.attrs = met_uwind.attrs
-            met_air.attrs.update({
-                'title': 'NARR Meteorology Input File for TWDB SCHISM',
-                'intitution': 'NOAA PSL',
-                'source': 'NARR',
-                'creator_name': 'Kyle Wright',
-                'creator_email': 'Kyle.Wright at twdb.texas.gov',
-                'Conventions': 'CF-1.10, ACDD-1.3',
-                'summary': 'Reformatted NARR wind file for SCHISM simulation',
-                'keywords': 'meteorology, winds, model, forecast, humidity, pressure, temperature',
-                'license': 'Freely Distributed'
-            })
-
-            met_air.to_netcdf(filename.format(n=n), unlimited_dims='time')
-        return
-
-    def _reformat_prc(self):
-        """
-        Reformats NetCDF file into the conventions expected by SCHISM.
-        This function handles the "prc" files, containing precipitation flux.
-        """
-        files_prate = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_prate*.nc'))
-
-        basename = 'sflux_prc_3.0{n}.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
-
-        for n in range(len(files_prate)):
-            met = xr.open_dataset(files_prate[n])
-
-            met_prc = xr.Dataset(
-                coords={
-                    'time' : ((met['time'] - met['time'][0]) / pd.Timedelta("1 day")).values
-                },
-                data_vars = {
-                    'lon' : (['ny_grid','nx_grid'], met['lon'].values),
-                    'lat' : (['ny_grid','nx_grid'], met['lat'].values),
-                    'prate' : (['time','ny_grid','nx_grid'], met['prate'].values)
-                }
-            )
-
-            base_date = np.array([
-                int(met['time'][0].dt.year),
-                int(met['time'][0].dt.month),
-                int(met['time'][0].dt.day),
-                int(met['time'][0].dt.hour)
-            ], dtype=np.int64)
-
-            met_prc['time'].attrs = {
-                'standard_name': 'time',
-                'long_name': 'time',
-                'units': 'days since {t}'.format(t=pd.to_datetime(str(met['time'][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
-                'base_date': base_date,
-                'coverage_content_type': 'coordinate',
-                'calendar': 'standard',
-                'axis': 'T'
-            }
-            met_prc['lat'].attrs = {
-                'standard_name': 'latitude',
-                'long_name': 'nodal latitude in degrees north',
-                'units': 'degrees_north',
-                'coverage_content_type': 'coordinate',
-                'axis': 'Y'
-            }
-            met_prc['lon'].attrs = {
-                'standard_name': 'longitude',
-                'long_name': 'nodal longitude in degrees east',
-                'units': 'degrees_east',
-                'coverage_content_type': 'coordinate',
-                'axis': 'X'
-            }
-            met_prc['prate'].attrs = met['prate'].attrs
-            met_prc['prate'].attrs.update({
-                'standard_name': 'precipitation_flux',
-                'long_name': 'Surface Precipitation Rate',
-                'units': 'kg/m^2/s',
-                'coverage_content_type': 'modelResult',
-                'coordinates': 'time lat lon',
-                'type' : 'data'
-            })
-            met_prc.attrs = met.attrs
-            met_prc.attrs.update({
-                'title': 'NARR Rainfall Input File for TWDB SCHISM',
-                'intitution': 'NOAA PSL',
-                'source': 'NARR',
-                'creator_name': 'Kyle Wright',
-                'creator_email': 'Kyle.Wright at twdb.texas.gov',
-                'Conventions': 'CF-1.10, ACDD-1.3',
-                'summary': 'Reformatted NARR rainfall file for SCHISM simulation',
-                'keywords': 'meteorology, winds, model, forecast, precipitation',
-                'license': 'Freely Distributed'
-            })
-
-            met_prc.to_netcdf(filename.format(n=n), unlimited_dims='time')
-        return
-
-    def _reformat_rad(self):
-        """
-        Reformats NetCDF file into the conventions expected by SCHISM.
-        This function handles the "rad" file, containing downward radiation.
-        """
-        
-        files_dlwrf = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_dlwrf*.nc'))
-        files_dswrf = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_dswrf*.nc'))
-
-        basename = 'sflux_rad_3.0{n}.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
-
-        for n in range(len(files_dlwrf)):
-            met_dlwrf = xr.open_dataset(files_dlwrf[n])
-            met_dswrf = xr.open_dataset(files_dswrf[n])
-
-            met_rad = xr.Dataset(
-                coords={
-                    'time' : ((met_dlwrf['time'] - met_dlwrf['time'][0]) / pd.Timedelta("1 day")).values
-                },
-                data_vars = {
-                    'lon' : (['ny_grid','nx_grid'], met_dlwrf['lon'].values),
-                    'lat' : (['ny_grid','nx_grid'], met_dlwrf['lon'].values),
-                    'dlwrf' : (['time','ny_grid','nx_grid'], met_dlwrf['dlwrf'].values),
-                    'dswrf' : (['time','ny_grid','nx_grid'], met_dswrf['dswrf'].values)
-                }
-            )
-
-            base_date = np.array([
-                int(met_dlwrf['time'][0].dt.year),
-                int(met_dlwrf['time'][0].dt.month),
-                int(met_dlwrf['time'][0].dt.day),
-                int(met_dlwrf['time'][0].dt.hour)
-            ], dtype=np.int64)
-
-            met_rad['time'].attrs = {
-                'standard_name': 'time',
-                'long_name': 'time',
-                'units': 'days since {t}'.format(t=pd.to_datetime(str(met_dlwrf['time'][0].values)).strftime('%Y-%m-%dT%H:%M:%SZ')),
-                'base_date': base_date,
-                'coverage_content_type': 'coordinate',
-                'calendar': 'standard',
-                'axis': 'T'
-            }
-            met_rad['lat'].attrs = {
-                'standard_name': 'latitude',
-                'long_name': 'nodal latitude in degrees north',
-                'units': 'degrees_north',
-                'coverage_content_type': 'coordinate',
-                'axis': 'Y'
-            }
-            met_rad['lon'].attrs = {
-                'standard_name': 'longitude',
-                'long_name': 'nodal longitude in degrees east',
-                'units': 'degrees_east',
-                'coverage_content_type': 'coordinate',
-                'axis': 'X'
-            }
-            met_rad['dswrf'].attrs = met_dswrf['dswrf'].attrs
-            met_rad['dswrf'].attrs.update({
-                'standard_name': 'surface_downwelling_shortwave_flux_in_air',
-                'long_name': 'Downward Short Wave Radiation Flux',
-                'units': 'W/m^2',
-                'coverage_content_type': 'modelResult',
-                'coordinates': 'time lat lon',
-                'type' : 'data'
-            })
-            met_rad['dlwrf'].attrs = met_dlwrf['dlwrf'].attrs
-            met_rad['dlwrf'].attrs.update({
-                'standard_name': 'surface_downwelling_longwave_flux_in_air',
-                'long_name': 'Downward Long Wave Radiation Flux',
-                'units': 'W/m^2',
-                'coverage_content_type': 'modelResult',
-                'coordinates': 'time lat lon',
-                'type' : 'data'
-            })
-            met_rad.attrs = met_dlwrf.attrs
-            met_rad.attrs.update({
-                'title': 'NARR Radiation Input File for TWDB SCHISM',
-                'intitution': 'NOAA PSL',
-                'source': 'NARR',
-                'creator_name': 'Kyle Wright',
-                'creator_email': 'Kyle.Wright at twdb.texas.gov',
-                'Conventions': 'CF-1.10, ACDD-1.3',
-                'summary': 'Reformatted NARR radiation file for SCHISM simulation',
-                'keywords': 'meteorology, winds, model, forecast, radiation',
-                'license': 'Freely Distributed'
-            })
-
-            met_rad.to_netcdf(filename.format(n=n), unlimited_dims='time')
-        return
 
 #---------------------------------------------
 # HYCOM Oceanographic Model
@@ -1634,11 +1086,8 @@ class _HYCOM(DataSource):
         filename_raw = os.path.join(self.simulation._parentdir,'data','HYCOM',basename_raw)
         
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
-        if self.simulation.simulation_mode == 'forecast':
-            end_date = self.simulation.time_now + pd.Timedelta('6 days')
-        else:
-            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        end_date = self.simulation.time_end + pd.Timedelta('1 day')
         
         days = self._initialize_datetime_df(begin_date, end_date, freq="1D")
         
@@ -1664,19 +1113,27 @@ class _HYCOM(DataSource):
         Can only handle one day and one variable at a time
         """
         base_url = r'{server}var={variable}' + \
-            '&north=31&west=-98&east=-86&south=25&disableProjSubset=on&horizStride=1' + \
+            '&north={north}&west={west}&east={east}&south={south}' +\
+            '&disableProjSubset=on&horizStride=1' + \
             '&time_start={day}T00%3A00%3A00Z&time_end={day}T23%3A00%3A00Z' + \
             '&addLatLon=true&accept=netcdf'
 
         day = pd.to_datetime(date)
+        bbox = self.simulation.get_bbox(buffer=1)
+        bbox = [round(b) for b in bbox]
+
         for server in self.servers:
-            if (day >= pd.to_datetime(server['first'])) \
-                & (day <= pd.to_datetime(server['last'])):
+            if (day >= pd.to_datetime(server['first'], utc=True)) \
+                & (day <= pd.to_datetime(server['last'], utc=True)):
 
                 url = base_url.format(
-                    server=server['server'],
-                    variable=self.var_names[variable],
-                    day=day.strftime('%Y-%m-%d')
+                    server = server['server'],
+                    variable = self.var_names[variable],
+                    west = bbox[0],
+                    east = bbox[1],
+                    south = bbox[2],
+                    north = bbox[3],
+                    day = day.strftime('%Y-%m-%d')
                 )
                 return fr"{url}"
         else:
@@ -1888,7 +1345,7 @@ class _WDFT(DataSource):
                 returned if output flag is True.
         """
         # Date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_begin - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         end_date = self.simulation.time_end + pd.Timedelta('1 day')
 
         # Create dataframe with datetime index

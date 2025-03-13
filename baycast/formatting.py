@@ -7,6 +7,7 @@ import numpy as np
 import xarray as xr
 import shutil
 import pandas as pd
+import scipy
 from . import config
 from . import forcings
 from .data_sources import DataSource
@@ -68,13 +69,14 @@ class IO_GEOM():
             variable (str) : Variable to read
         Outputs (attributes)
             ne (int) : Number of elements
-            nn (int) : Number of nodes
+            nn (int) : Number of nodes (Note: In pylib, variable is named "np")
             x (array) : Longitude or Easting coordinates
             y (array) : Latitude or Northing coordinates
-            dp (array) : Values at each node. If reading hgrid, these values are bathymetric bed
-                elevations (in the positive downwards convention, i.e. distance below 0)
+            {variable} (array) : Values at each node. If reading hgrid, these values are bathymetric
+                bed elevations (in the positive upwards convention, i.e. relative to datum)
             i34 (array) : Indicates which elements are triangles (3) or quads (4)
-            mesh (array) : Mesh connectivity. Triangular cells have a filler value of -2 in the last column.
+            mesh (array) : Mesh connectivity. Triangular cells have a filler value of -2 
+                in the last column. (Note: In pylib, variable is named "elnode")
             trimesh (array) : Pseudo-triangular mesh computed from actual mixed mesh
             nob (int) : Number of open boundaries
             nobn (array) : Number of open boundary nodes
@@ -220,7 +222,7 @@ class IO_GEOM():
 
     def compute_zcor(self, wse=0):
         """
-        Function to compute the z-coordinat of each 3D node from the vertical
+        Function to compute the z-coordinate of each 3D node from the vertical
         sigma grid and bathymetry/water surface elevation information.
         
         Adapted from pylib
@@ -266,11 +268,15 @@ class IO_GEOM():
         """
         Compute 'side' information of schism's hgrid. Not entirely clear what that means.
         Adapted from pylib, appears to be needed for setting dimensions of netcdf files
+        
+        Outputs (attributes)
+            ns : Number of sides (?)
         """
         # Find triangular elements
         fp3 = (self.i34==3)
         # For all triangles, copy last index to first index
-        self.mesh[fp3,-1] = self.mesh[fp3,0] # Why is modifying the raw attribute necessary?
+        mesh = np.copy(self.mesh)
+        mesh[fp3,-1] = mesh[fp3,0]
         
         # Initialize
         sis = []
@@ -278,16 +284,14 @@ class IO_GEOM():
         
         # Do some clever reorganization of indices
         for i in np.arange(4):
-            sis.append(np.c_[self.mesh[:,(i+1)%4],
-                             self.mesh[:,(i+2)%4]])
+            sis.append(np.c_[mesh[:,(i+1)%4],
+                             mesh[:,(i+2)%4]])
             sie.append(np.arange(self.ne))
         sie = np.array(sie).T.ravel()
         sis = np.array(sis).transpose([1,0,2]).reshape([len(sie),2])
         fpn = np.diff(sis,axis=1)[:,0]
         sis = sis[fpn!=0]
         sie = sie[fpn!=0]
-        
-        self.mesh[fp3,-1] = -2 # Reset back to -2
 
         # Sort sides
         usis = np.sort(sis,axis=1).T
@@ -297,25 +301,51 @@ class IO_GEOM():
         self.ns = len(sind)
         return
 
-    def get_bbox(self, UTM=True, buffer=0):
+    def interp_node_to_elem(self, value=None):
+        """
+        Interpolate node values to element values. Converts bathy by default.
+        Adapted from pylib.
+        
+        Inputs:
+            value (array, optional) : Node-centered array to convert to elements
+        Outputs:
+            Numpy array of element-centered values
+        """
+        if value is None:
+            value = self.bathy # Use bathy by default
+        
+        # Do some dimension sorting
+        dms = [*value.shape]
+        ip = dms.index(self.nn)
+        idm = np.arange(len(dms))
+        dms[ip] = self.ne
+        
+        if len(dms)>1:
+            idm[0] = ip
+            idm[ip] = 0
+            dms[0] = dms[ip]
+            dms[ip] = dms[0]
+        
+        # Reorient the data and avg over nodes around each element
+        fp3 = self.i34==3
+        fp4 = ~fp3
+        value = value.transpose(idm)
+        value_elem = np.zeros(dms)
+        value_elem[fp3] = value[self.mesh[fp3,:3]].mean(axis=1)
+        value_elem[fp4] = value[self.mesh[fp4]].mean(axis=1)
+        
+        return value_elem.transpose(idm)
+
+    def get_bbox(self, buffer=0):
         """
         Helper function returns the model bounding box, in the format
         [left, right, bottom, top]
         """
-        import utm
-        
         # Determine bounding box including buffer
-        if UTM:
-            left = min(self.x)-buffer
-            right = max(self.x)+buffer
-            bottom = min(self.y)-buffer
-            top = max(self.y)+buffer
-        else:
-            # Convert to lat/lon
-            bottom, left = utm.to_latlon(min(self.x)-buffer, min(self.y)-buffer,
-                                         self.UTM_zone, northern=True)
-            top, right = utm.to_latlon(max(self.x)+buffer, max(self.y)+buffer,
-                                       self.UTM_zone, northern=True)
+        left = min(self.x)-buffer
+        right = max(self.x)+buffer
+        bottom = min(self.y)-buffer
+        top = max(self.y)+buffer
         return left, right, bottom, top
 
     def interp_from_grid(self, variable, coordinates, time_ind=-1):
@@ -594,7 +624,7 @@ class IO_GEOM():
         xrds['time'].attrs = {
             'standard_name': 'time',
             'long_name': 'time',
-            'units': 'hours since {t}'.format(t=self.time_begin.strftime('%Y-%m-%dT%H:%M:%SZ')),
+            'units': 'hours since {t}'.format(t=self.time_start.strftime('%Y-%m-%dT%H:%M:%SZ')),
             'coverage_content_type': 'coordinate',
             'calendar': 'standard',
             'axis': 'T'
@@ -710,12 +740,12 @@ class IO_GEOM():
                        "'output1' text file into NetCDF file using XArray in Python using "+
                        "the 'coastal-spill' code package.",
             'comment': "Simulation was run on %s to simulate the time range from %s to %s." \
-                       % (self.time_now.strftime('%Y-%m-%d'), self.time_begin, self.time_end),
+                       % (self.time_now.strftime('%Y-%m-%d'), self.time_start, self.time_end),
             'references': 'www.twdb.texas.gov/surfacewater/bays/oil_spill/index.asp, '+
                           'www.twdb.texas.gov/surfacewater/bays/models/index.asp',
             'keywords': 'TXBLEND, hydrodynamic model, coastal, estuary, Texas, currents',
             'license': 'Freely Distributed',
-            'simulation_time_begin': self.time_begin.strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'simulation_time_start': self.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'),
             'simulation_time_end': self.time_end.strftime('%Y-%m-%dT%H:%M:%SZ'),
             'tide_settings': str(self.tide_settings),
             'wind_settings': str(self.wind_settings),
@@ -741,7 +771,7 @@ class IO_GEOM():
             archive_name = '.'.join([self.bay, self.time_now.strftime('%Y%m.%d'), 'zip'])
         else:
             archive_name = '.'.join([self.bay,
-                self.time_begin.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d'), 'zip'])
+                self.time_start.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d'), 'zip'])
         archive_path = os.path.join(config._gnomedir, archive_name)
 
         # Create zip archive and add files to it
@@ -760,7 +790,7 @@ class IO_GEOM():
             archive_name = '.'.join(['Forcings', self.time_now.strftime('%Y%m.%d')])
         else:
             archive_name = '.'.join(['Forcings',
-                self.time_begin.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d')])
+                self.time_start.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d')])
         archive_path = os.path.join(config._gnomedir, archive_name)
 
         if not os.path.exists(archive_path+'.zip'):

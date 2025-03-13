@@ -8,6 +8,7 @@ import numpy as np
 import xarray as xr
 import pandas as pd
 import matplotlib.pyplot as plt
+import scipy
 from . import config
 from .formatting import IO_GEOM
 from .visualization import Visualization
@@ -29,7 +30,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         **Acceptable Keyword Arguments**
             hindcast_length (str)
             forecast_length (str)
-            start_time (str)
+            time_start (str)
             duration (str)
             verbose (bool)
             _parentdir (str)
@@ -43,12 +44,15 @@ class Simulation(IO_GEOM, Visualization, Validation):
         # First, set defaults from config (might be overwritten by local settings or kwargs)
         self.hindcast_length = config.hindcast_length
         self.forecast_length = config.forecast_length
-        self.start_time = config.start_time
+        self.time_start = config.time_start
+        self.time_end = config.time_end
         self.duration = config.duration
         self.tide_names = config.tide_names
         self.verbose = config.verbose
         self._parentdir = config._parentdir
         self._simdir = config._simdir
+        self.SED = config.SED
+        self.use_hotbase = config.use_hotbase
         
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
@@ -62,52 +66,70 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         self._check_dates() # Make sense of the date information
         # self._prep_validdir() # prep validation directory
+        self.read_gr3() # Load mesh, coordinates needed for data download
 
     def __str__(self):
         text = "This is a TEXAS BAYCAST model.\n" + \
-               "Simulation will run from %s to %s UTC. Simulation mode is %s." % \
-               (self.time_begin, self.time_end, self.simulation_mode)
+               "Simulation will run from %s to %s UTC." % \
+               (self.time_start, self.time_end)
         return text
 
     def _check_dates(self):
         """
-        Inspects specified simulation dates, make sure we have required information.
-        Sets time_start, time_end, simulation_mode parameters
+        Inspects specified simulation dates, makes sure we have required information.
+        Sets time_start, time_end, simulation_mode attributes.
         """
         # Get current time
-        time_now = pd.to_datetime('now', utc=True)
-        # Check to see if start/duration times have been specified, get simulation start/end dates
-        try:
-            self.time_begin = pd.to_datetime(self.start_time,
-                                             format='%Y-%m-%d %H:%M:%S', utc=True)
-            self.time_end = self.time_begin + pd.Timedelta(self.duration)
-            
-            # Make sure these produced real times
-            if pd.isnull(self.time_begin) or pd.isnull(self.time_end):
-                raise Exception("Start time and/or duration not specified, trying other methods")
-        except:
-            # If that failed, try default hindcast/forecast length
-            try:
-                self.time_begin = time_now.normalize() - pd.Timedelta(self.hindcast_length)
-                self.time_end = time_now.normalize() + pd.Timedelta(self.forecast_length)
-                # Make sure these produced real times
-                if pd.isnull(self.time_begin) or pd.isnull(self.time_end):
-                    # If neither method of setting times worked, throw error
-                    raise Exception("Hindcast/forecast length invalid")
-            except:
-                # If neither method of setting times worked, throw error
-                raise Exception("Times incorrectly specified in settings")
-        
+        self.time_now = pd.to_datetime('now', utc=True)
+
+        # If time_start is specified, work out dates
+        if self.time_start is not None:
+            # Convert to datetime
+            self.time_start = pd.to_datetime(
+                self.time_start, format='%Y-%m-%d %H:%M:%S', utc=True)
+            if self.time_end is not None:
+                # Convert to datetime
+                self.time_end = pd.to_datetime(
+                    self.time_end, format='%Y-%m-%d %H:%M:%S', utc=True)
+                self.duration = self.time_end - self.time_start
+            elif self.duration is not None:
+                # Work out end from duration
+                self.time_end = self.time_start + pd.Timedelta(self.duration)
+            else:
+                raise Exception('Specifying time_start requires also specifying either time_end or duration')
+            # Reset these to None for consistency
+            self.forecast_length = None
+            self.hindcast_length = None
+        # This scenario is weird, but technically should be allowed
+        elif self.time_end is not None and self.duration is not None:
+            # Convert to datetime
+            self.time_end = pd.to_datetime(
+                self.time_end, format='%Y-%m-%d %H:%M:%S', utc=True)
+            # Work out end from duration
+            self.time_start = self.time_end - pd.Timedelta(self.duration)
+            # Reset these to None for consistency
+            self.forecast_length = None
+            self.hindcast_length = None
+        else:
+            # Work out dates from hindcast/forecast length
+            self.time_start = self.time_now.normalize() - pd.Timedelta(self.hindcast_length)
+            self.time_end = self.time_now.normalize() + pd.Timedelta(self.forecast_length)
+            self.duration = self.time_end - self.time_start
+
+        # Make sure these produced real times
+        if pd.isnull(self.time_start) or pd.isnull(self.time_end):
+            # If neither method of setting times worked, throw error
+            raise Exception('Supplied date range is invalid')
+
         # Check if this includes future times
-        if time_now < self.time_end:
+        if self.time_now < self.time_end:
             self.simulation_mode = 'forecast' # Includes future times
         else:
             self.simulation_mode = 'hindcast' # Entirely in the past
-        self.time_now = time_now
-        
+
         if self.verbose:
-            print("Simulation will run from %s to %s UTC. Simulation mode is %s." % \
-                  (self.time_begin, self.time_end, self.simulation_mode))
+            print('Simulation will run from %s to %s UTC. Simulation mode is %s.' % \
+                  (self.time_start, self.time_end, self.simulation_mode))
         return
     
     def _prep_validdir(self):
@@ -127,12 +149,30 @@ class Simulation(IO_GEOM, Visualization, Validation):
             self._validation_dir = os.path.join(
                 config._parentdir,
                 'validation',
-                self.time_begin.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d'),
+                self.time_start.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d'),
                 self.bay)
             os.makedirs(self._validation_dir, exist_ok=True)
         return
 
     # Lumped Operations
+    def get_forcings(self, overwrite=False):
+        """
+        Bulk download all forcings at default locations.
+        
+        **Optional Inputs**
+            local (bool) : If local is true, only downloads forcings for local bay.
+                Requires local settings to be set.
+            overwrite (bool) : Optional flag to overwrite any existing files on disk
+        **Outputs**
+            Saves all forcings files to disk in relevant data folder.
+        """
+        NOAA.get_dataset('waterlevels', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
+        NOAA.get_dataset('tidepredictions', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
+        NOAA.get_dataset('winds', self, IDs=NOAA_IDs_wind, overwrite=overwrite)
+        USGS.get_dataset('streamflow', self, IDs=USGS_IDs, overwrite=overwrite)
+        NAM.get_dataset('winds', self, overwrite=overwrite)
+        return
+
     def preprocess(self, on_disk=True):
         """
         Convenience wrapper which handles all necessary model pre-processing,
@@ -234,87 +274,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         del ax
         return
 
-    # Data Processing
-    def get_tide_nodal(self):
-        """
-        Calculate the nodal factors for each tide species. This function
-        calls fortran functions under the scene to calculate the values
-        appropriate to the date and length of simulation
-        
-        Inputs
-            None
-        Outputs
-            nodal (list) : Computed tide nodal factors
-            tear (list) : Earth equilibrium argument (in degrees)
-        """
-        tdir = os.path.join(self_parentdir,'data','FES2014','calculate_nodal')
-        ndays = (self.time_end - self.time_begin).days
-        
-        # compile the code
-        if not os.path.exists(os.path.join(tdir,'nodal_func')):
-            os.system('cd {}; ifort -o nodal_func tf_main.f90 tf_selfe.f90'.format(tdir))
-
-        # write input
-        with open('{}/tide.in'.format(tdir),'w+') as fid:
-            tide_in = '{}\n{}\n0\n'
-            fid.write(tide_in.format(
-                ndays, self.time_begin.strftime('%H %d %m %Y')))
-
-        # run the code
-        os.system('cd {}; ./nodal_func <tide.in'.format(tdir))
-
-        # read outputs
-        nodal = []
-        tear = []
-        for tname in self.tide_names:
-            lines=[i for i in open('./tide_fac.out','r').readlines() if len(i.split())==3]
-            line=[i for i in lines if i.strip().startswith(tname.upper())][0]
-            nodal.append(float(line.strip().split()[1]))
-            tear.append(float(line.strip().split()[2]))
-
-        os.system('cd {}; rm tide_fac.in tide_fac.out'.format(tdir))
-        
-        return nodal, tear
-
-    def get_tide_const(self):
-        """
-        Read global constants for relevant tidal species to prepare bctides.in
-        
-        Inputs
-            None
-        Outputs:
-            amp (list) : Amplitude constants for each tide species
-            freq (list) : Angular frequency of each tide species
-        """
-        tc = np.load(os.path.join(self._parentdir,'data','FES2014','tide_fac_const.npz'))
-
-        amp = []
-        freq = []
-        for ti in self.tide_names:
-            ind = np.nonzero(tc['name']==ti)[0]
-            amp.append(tc['amp'][ind][0])
-            freq.append(tc['freq'][ind][0])
-
-        return amp, freq
-
-    def get_forcings(self, overwrite=False):
-        """
-        Bulk download all forcings at default locations.
-        
-        **Optional Inputs**
-            local (bool) : If local is true, only downloads forcings for local bay.
-                Requires local settings to be set.
-            overwrite (bool) : Optional flag to overwrite any existing files on disk
-        **Outputs**
-            Saves all forcings files to disk in relevant data folder.
-        """
-        NOAA.get_dataset('waterlevels', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
-        NOAA.get_dataset('tidepredictions', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
-        NOAA.get_dataset('winds', self, IDs=NOAA_IDs_wind, overwrite=overwrite)
-        USGS.get_dataset('streamflow', self, IDs=USGS_IDs, overwrite=overwrite)
-        NAM.get_dataset('winds', self, overwrite=overwrite)
-        return
-        
+    # Old data Processing
     def add_inflows(self, inflow_settings=None):
         """
         Function to add inflows to a TxBLEND simulation

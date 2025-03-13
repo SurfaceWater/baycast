@@ -103,7 +103,7 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = (self.time_begin + pd.to_timedelta(
+                    dt = (self.time_start + pd.to_timedelta(
                         model_data['time'], 'hours')).tz_localize(None)
                     # Create dataframe for modeled wse
                     model_wse = pd.DataFrame({'datetime':dt,
@@ -138,7 +138,7 @@ class Validation():
                                   wse[ID].last_valid_index()])
                     else:
                         # Show full model simulation window
-                        plt.xlim([self.time_begin, self.time_end])
+                        plt.xlim([self.time_start, self.time_end])
                     plt.legend(['Observations','Modeled'], loc='upper left')
                     plt.ylabel('Water Level [ft MSL]')
 
@@ -193,7 +193,7 @@ class Validation():
 
         # Get information on sites available
         sites, md = nwis.get_info(bBox=bbox, parameterCd=USGS.wse_codes, 
-                                  startDT=self.time_begin.strftime('%Y-%m-%d'),
+                                  startDT=self.time_start.strftime('%Y-%m-%d'),
                                   endDT=self.time_end.strftime('%Y-%m-%d'))
 
         # Initialize dataframe to store performance statistics
@@ -253,7 +253,7 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = (self.time_begin + pd.to_timedelta(
+                    dt = (self.time_start + pd.to_timedelta(
                         model_data['time'], 'hours')).tz_localize(None)
 
                     # Loop through sensors available at this gage to find best one
@@ -309,7 +309,7 @@ class Validation():
                                   wse[code].last_valid_index()])
                     else:
                         # Show full model simulation window
-                        plt.xlim([self.time_begin, self.time_end])
+                        plt.xlim([self.time_start, self.time_end])
                     plt.legend(loc='upper left')
                     plt.ylabel('Water Level [ft, relative]')
 
@@ -427,7 +427,7 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = (self.time_begin + pd.to_timedelta(
+                    dt = (self.time_start + pd.to_timedelta(
                         model_data['time'], 'hours')).tz_localize(None)
                     # Create dataframes for validating velocity magnitude
                     model_cur = pd.DataFrame({'datetime':dt,
@@ -487,7 +487,7 @@ class Validation():
                                         cur.last_valid_index()])
                     else:
                         # Show full model simulation window
-                        ax[0].set_xlim([self.time_begin, self.time_end])
+                        ax[0].set_xlim([self.time_start, self.time_end])
 
                     # Set some intuitive limits on the y axes
                     ymax = max([cur[ID+'_u_avg'].max(), cur[ID+'_v_avg'].max(),
@@ -609,7 +609,7 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = (self.time_begin + pd.to_timedelta(
+                    dt = (self.time_start + pd.to_timedelta(
                         model_data['time'], 'hours')).tz_localize(None)
                     # Create dataframe for modeled sal
                     model_sal = pd.DataFrame({'datetime':dt,
@@ -642,7 +642,7 @@ class Validation():
                                   sal[ID].last_valid_index()])
                     else:
                         # Show full model simulation window
-                        plt.xlim([self.time_begin, self.time_end])
+                        plt.xlim([self.time_start, self.time_end])
                     plt.legend(['Observations','Modeled'], loc='upper left')
                     plt.ylabel('Salinity [PSU]')
 
