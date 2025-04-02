@@ -304,9 +304,9 @@ class Ocean():
             expected by SCHISM.
         """
         # Variables for each file
-        filenames = ['elev2D.th.nc','TEM_3D.th.nc','SAL_3D.th.nc','uv3D.th.nc']
-        vars_hycom = ['surf_el','water_temp','salinity',['water_u','water_v']] # variable names in hycom
-        vars_schism = ['elev','temp','salt',['u','v']] # variable names in schism
+        filenames = ['elev2D.th.nc','TEM_3D.th.nc','SAL_3D.th.nc','uv3D.th.nc','TEM_nu.nc','SAL_nu.nc']
+        vars_hycom = ['surf_el','water_temp','salinity',['water_u','water_v'],'water_temp','salinity'] # variable names in hycom
+        vars_schism = ['elev','temp','salt',['u','v'],'temp','salt'] # variable names in schism
 
         hdir = os.path.join(self.simulation._parentdir,'data','HYCOM')
         hycom_files = [os.path.join(hdir,f) for f in os.listdir(hdir)]
@@ -328,22 +328,32 @@ class Ocean():
         # 2D grid for wse
         lxi0 = self.simulation.x[self.simulation.iobn[0]] % 360
         lyi0 = self.simulation.y[self.simulation.iobn[0]]
-        # 3D grid for everything else
+        # 3D grid for everything else (z-coord is computed later)
         lxi = np.tile(lxi0,[self.simulation.nvrt,1]).T.ravel()
         lyi = np.tile(lyi0,[self.simulation.nvrt,1]).T.ravel()
-        lzi = abs(self.simulation.compute_zcor()[self.simulation.iobn[0]].ravel()) # Positive convention
 
         # Get HYCOM node xyz
         sx = np.array(ds['lon'][:]) % 360 # hycom lon
         sy = np.array(ds['lat'][:]) # hycom lat
         sz = np.array(ds['depth'][:]) # hycom depth
-        lzi[lzi>=sz.max()] = sz.max()-1e-6 # adjust model z-coord to not exceed hycom depth
-
-        # Target times
-        dti = DataSource._initialize_datetime_df(begin_date, end_date, "3H")
 
         # for each filename
         for fn,filename in enumerate(filenames):
+            # Determine whether this is a boundary or nudging file
+            if '_nu' not in filename:
+                # Boundary th.nc file
+                dti = DataSource._initialize_datetime_df(begin_date, end_date, "3H")
+                lzi = abs(self.simulation.compute_zcor()[self.simulation.iobn[0]].ravel())
+            else:
+                # Nudging nu.nc file
+                dti = DataSource._initialize_datetime_df(begin_date, end_date, "1D")
+                self.simulation.read_gr3('TEM_nudge.gr3')
+                bind = np.unique(self.simulation.mesh[
+                    self.simulation.interp_node_to_elem(self.simulation.TEM_nudge)!=0,:])
+                bind = bind[bind>=0] # any elem with nudging coeff > 0
+                lzi = abs(self.simulation.compute_zcor()[self.simulation.sigma[bind]].ravel())
+            lzi[lzi>=sz.max()] = sz.max()-1e-6 # adjust model z-coord to not exceed hycom depth
+            
             # Variables which go in that file
             vars_h = vars_hycom[fn]
             vars_s = vars_schism[fn]
@@ -377,6 +387,7 @@ class Ocean():
                             # If 3D, include z
                             bc_t = self.interp_between_grids(
                                 cv,sx,lxi,sy,lyi,sz,lzi,True)
+                            # Note that lzi variable is different for nu and th files
                         # Save interpolated layer
                         ts_interp[vars_s[sk]].append(bc_t)
                 except:
@@ -397,7 +408,7 @@ class Ocean():
             # TO-DO: Low pass filter the data
             # svi = pylib.lpfilt(svi,dt,0.5)
 
-            # Convert times to seconds
+            # Convert times to epoch
             ts_interp['time'] = DataSource._to_float(
                 hycom_times[ts_interp['time']], dti.index[0])
             # Reshape the data
@@ -412,23 +423,47 @@ class Ocean():
             else:
                 time_series = ts_interp[vars_s[0]][...,None]
 
-            # Create NetCDF
-            xrds = xr.Dataset(
-                coords = {'time' : (['time'], ts_interp['time'])},
-                data_vars = {
-                    'time_step' : (['one'], np.array([10800.])),
-                    'time_series' : (['time','nOpenBndNodes',
-                                      'nLevels','nComponents'], time_series)
+            # Create NetCDF file according to conventions
+            if '_nu' not in filename:
+                # Boundary th.nc file
+                xrds = xr.Dataset(
+                    coords = {'time' : (['time'], ts_interp['time'])},
+                    data_vars = {
+                        'time_step' : (['one'], np.array([10800.])),
+                        'time_series' : (['time','nOpenBndNodes',
+                                          'nLevels','nComponents'], time_series)
+                    }
+                )
+                xrds['time_series'].attrs = {'variable': filename.split('.')[0]}
+                xrds['time_step'].attrs = {'long_name': 'time step in seconds'}
+                xrds['time'].attrs = {
+                    'standard_name': 'time',
+                    'long_name': 'simulation time in seconds',
+                    'units': 'seconds since {t}'.format(
+                        t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
                 }
-            )
-            xrds['time'].attrs = {
-                'standard_name': 'time',
-                'long_name': 'simulation time in seconds',
-                'units': 'seconds since {t}'.format(
-                    t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
-            }
-            xrds['time_step'].attrs = {'long_name': 'time step in seconds'}
-            xrds['time_series'].attrs = {'variable': filename.split('.')[0]}
+            else:
+                # Nudging nu.nc file
+                xrds = xr.Dataset(
+                    coords = {'time' : (['time'], ts_interp['time']/86400.)},
+                    data_vars = {
+                        'map_to_global_node' : (['node'], bind+1),
+                        'tracer_concentration' : (['time','node',
+                                                   'nLevels','one'], time_series)
+                    }
+                )
+                xrds['tracer_concentration'].attrs = {'variable': filename.split('.')[0]}
+                xrds['map_to_global_node'].attrs = {'long_name': 'map array index to mesh node',
+                                                    'units': 'index_start_1'}
+                # Add metadata
+                xrds['time'].attrs = {
+                    'standard_name': 'time',
+                    'long_name': 'simulation time in days',
+                    'units': 'days since {t}'.format(
+                        t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
+                }
+
+            # Add metadata
             xrds.attrs = {
                 'file_format' : 'NETCDF4',
                 'dimname' : list(xrds.dims),
