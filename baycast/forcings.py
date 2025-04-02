@@ -305,6 +305,7 @@ class Ocean():
         """
         # Variables for each file
         filenames = ['elev2D.th.nc','TEM_3D.th.nc','SAL_3D.th.nc','uv3D.th.nc','TEM_nu.nc','SAL_nu.nc']
+        nudging_filenames = [None,None,None,None,'TEM_nudge.gr3','SAL_nudge.gr3']
         vars_hycom = ['surf_el','water_temp','salinity',['water_u','water_v'],'water_temp','salinity'] # variable names in hycom
         vars_schism = ['elev','temp','salt',['u','v'],'temp','salt'] # variable names in schism
 
@@ -347,7 +348,7 @@ class Ocean():
             else:
                 # Nudging nu.nc file
                 dti = DataSource._initialize_datetime_df(begin_date, end_date, "1D")
-                self.simulation.read_gr3('TEM_nudge.gr3')
+                self.simulation.read_gr3(nudging_filenames[fn])
                 bind = np.unique(self.simulation.mesh[
                     self.simulation.interp_node_to_elem(self.simulation.TEM_nudge)!=0,:])
                 bind = bind[bind>=0] # any elem with nudging coeff > 0
