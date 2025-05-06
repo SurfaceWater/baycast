@@ -804,12 +804,12 @@ class _IBWC(DataSource):
             setattr(self,attr,value)
         # Initialize DataSource
         super().__init__(simulation)
-        
+
         self.base_url = r'https://waterdata.ibwc.gov/AQWebportal/Export/DataSet?DataSet={variable}%40{ID}'+\
             '&Calendar=CALENDARYEAR&DateRange=EntirePeriodOfRecord&UnitID=128&Conversion=Aggregate'+\
             '&IntervalPoints=Daily&ApprovalLevels=False&Qualifiers=False&Step=1&ExportFormat=csv&Compressed=False'+\
             '&RoundData=True&GradeCodes=False&InterpolationTypes=False&Timezone=0&_=1746569469775'
-        
+
         self.var_names = {
             'flow' : 'Discharge.Daily%20Rounded',
             'wse' : 'Stage.Historic%20Daily'
@@ -894,70 +894,6 @@ class _IBWC(DataSource):
                 flows = self._append_existing_df(filename, flows)
         if output:
             return flows
-        else:
-            return
-
-    def _get_waterlevels(self,
-                         IDs,
-                         save=True,
-                         output=False,
-                         overwrite=True,
-                         **kwargs):
-        """
-        For a list of IBWC gage IDs, download water stage. Automatically
-        downloads entire time series.
-
-        **Inputs**
-            IDs (list of str) : List of IBWC gage IDs from
-                which to download data.
-            save (bool) : Whether to save the downloaded inflow data in
-                .csv format to the relevant data folder. Default True
-            output (bool) : Whether to return the inflow data after the
-                function call. Default False.
-            overwrite (bool) : If save is True, this flag will determines
-                whether we overwrite any data already saved on disk.
-        **Outputs**
-            waterlevels (pandas.Dataframe) : Water level observations.
-                Only returned if output flag is True.
-        """
-        # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
-        if self.simulation.simulation_mode == 'forecast':
-            end_date = self.simulation.time_now
-        else:
-            end_date = self.simulation.time_end + pd.Timedelta('1 day')
-        # Create dataframe with datetime index
-        waterlevels = self._initialize_datetime_df(begin_date, end_date, freq='1D').tz_localize(None)
-
-        # Loop through IBWC gage IDs
-        for n, ID in enumerate(IDs):
-            # Request streamflow
-            url = self._url_constructor('wse',ID)
-            wlevel = pd.read_csv(url, encoding='unicode_escape', header=4)
-            
-            # Reformat the file a bit
-            wlevel = wlevel.iloc[:-1] # Delete disclaimer in last row
-            wlevel.index = pd.to_datetime(
-                wlevel[wlevel.keys()[0]], format='%Y%m%d %H:%M:%S')
-            wlevel = wlevel[[wlevel.keys()[-1]]]
-            wlevel = wlevel.rename(columns={wlevel.keys()[0]: ID+'R'})
-            # Save into combined dataframe
-            waterlevels = waterlevels.join(wlevel.tz_localize(None))
-
-        if self.simulation.verbose:
-            print("Water levels successfully downloaded from IBWC! Here's an output snippet:")
-            print(waterlevels.head())
-        if save:
-            # Save to data folder
-            basename = 'IBWC_wse_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
-                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
-            if overwrite is True or not os.path.exists(filename):
-                waterlevels.to_csv(filename, index_label='datetime')
-            else:
-                waterlevels = self._append_existing_df(filename, waterlevels)
-        if output:
-            return waterlevels
         else:
             return
 
