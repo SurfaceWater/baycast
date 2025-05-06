@@ -277,7 +277,7 @@
 ! meth_sink: options to treat sinks @ dry elem: no speacial treatment if meth_sink=0;
 ! zero out sink if the elem is dry if meth_sink=1
 !-----------------------------------------------------------------------
-  if_source = 1
+  if_source = -1
 !  nramp_ss = 1 !needed if if_source=1; ramp-up flag for source/sinks
   dramp_ss = 2 !needed if if_source/=0; ramp-up period in days for source/sinks (no ramp-up if <=0)
   meth_sink = 1 !options to treat sinks @ dry elem
