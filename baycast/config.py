@@ -126,7 +126,8 @@ inflows = [
     'temp_IDs':['08067252'], # temp use Wallisville
     'lat':29.687351,
     'lon':-94.665716,
-    'ratio':1.5 # Scaled up to account for ungaged East Fork
+    'ratio':1.5,
+    'notes': "Scaled up to account for ungaged East Fork"
     },{
     'name':"Trinity River",
     'type':'gage',
@@ -134,7 +135,8 @@ inflows = [
     'temp_IDs':['08067252'],
     'lat':29.87971100,
     'lon':-94.74161800,
-    'ratio':0.8 # 10-30% of Trinity flow exits from floodplain [Tull et al]
+    'ratio':0.8,
+    'notes':"10-30% of Trinity flow exits from floodplain [Tull et al]"
     },{
     'name':"Trinity Floodplain", # Not present in rivers.bp
     'type':'gage',
@@ -142,7 +144,8 @@ inflows = [
     'temp_IDs':['08067252'],
     'lat':29.870763,
     'lon':-94.785713,
-    'ratio':0.2 # 10-30% of Trinity flow exits from floodplain [Tull et al]
+    'ratio':0.2,
+    'notes':"10-30% of Trinity flow exits from floodplain [Tull et al]"
     },{
     'name':"Cedar Bayou", # Not present in rivers.bp
     'type':'gage',
@@ -150,7 +153,8 @@ inflows = [
     'temp_IDs':['08067252'],
     'lat':29.755041,
     'lon':-94.923755,
-    'ratio':1.5 # Scaled up, gage only captures about half the watershed
+    'ratio':1.5,
+    'notes':"Scaled up, gage only captures about half the watershed"
     },{
     'name':"Goose Creek", # Not present in rivers.bp
     'type':'gage',
@@ -186,11 +190,12 @@ inflows = [
     },{
     'name':"Buffalo/Whiteoak Bayou", # Added Whiteoak
     'type':'gage',
-    'gage_IDs':['08073700|08073600','08074500'], # 08074000 ignored, data issues
+    'gage_IDs':['08073700|08073600','08074500'],
     'temp_IDs':['8770777'],
     'lat':29.751795,
     'lon':-95.289293,
-    'ratio':1
+    'ratio':1,
+    'notes':"08074000 ignored due to persistent data issues"
     },{
     'name':"Brays Bayou",
     'type':'gage',
@@ -202,11 +207,12 @@ inflows = [
     },{
     'name':"Sims Bayou", # Not present in rivers.bp
     'type':'gage',
-    'gage_IDs':['08075400','08075605'], # Added Berry Bayou
+    'gage_IDs':['08075400','08075605'],
     'temp_IDs':['8770777'],
     'lat':29.684474,
     'lon':-95.266671,
-    'ratio':1
+    'ratio':1,
+    'notes':"Added Berry Bayou"
     },{
     'name':"Vince Bayou",  # Added KW
     'type':'gage',
@@ -226,11 +232,12 @@ inflows = [
     },{
     'name':"Dickinson Bayou",
     'type':'gage',
-    'gage_IDs':['08076997'], # Approximated from Clear Creek gage
+    'gage_IDs':['08076997'],
     'temp_IDs':['8771013'],
     'lat':29.45543800,
     'lon':-95.05954700,
-    'ratio':0.5 # In txblend this input was 67% of Clear Creek
+    'ratio':0.5,
+    'notes':"Approximated from Clear Creek gage. In txblend this input was 67% of Clear Creek"
     },{
     'name':"Chocolate/Mustang Bayou",
     'type':'gage',
@@ -238,15 +245,17 @@ inflows = [
     'temp_IDs':['8771972'],
     'lat':29.27199100,
     'lon':-95.23287000,
-    'ratio':1.25 # Scaled up for ungaged Mustang
+    'ratio':1.25,
+    'notes':"Scaled up to account for ungaged Mustang"
     },{
     'name':"Bastrop/Austin Bayou",  # Added KW
     'type':'gage',
-    'gage_IDs':['08078000'], # Assume similar outflow to Chocolate Bayou
+    'gage_IDs':['08078000'],
     'temp_IDs':['8771972'],
     'lat':29.114337,
     'lon':-95.372426,
-    'ratio':1
+    'ratio':1,
+    'notes':"Assume similar outflow to Chocolate Bayou"
     },{
     'name':"Oyster Creek",  # Added KW
     'type':'gage',
@@ -254,7 +263,8 @@ inflows = [
     'temp_IDs':['8773146'],
     'lat':29.040769,
     'lon':-95.370646,
-    'ratio':0.04 # Approximated from Brazos river based on data from 2017-2021
+    'ratio':0.04,
+    'notes':"Approximated from Brazos river based on temporary gage data from 2017-2021"
     },{
     'name':"Brazos River",
     'type':'gage',
@@ -274,19 +284,21 @@ inflows = [
     },{
     'name':"Cedar Lake Creek",  # Added KW
     'type':'gage',
-    'gage_IDs':['08117705'], # Approximated from San Bernard based on watershed area
+    'gage_IDs':['08117705'],
     'temp_IDs':['8773146'],
     'lat':28.829647,
     'lon':-95.563575,
-    'ratio':0.1
+    'ratio':0.1,
+    'notes':"Approximated from San Bernard based on watershed area"
     },{
     'name':"Caney Creek",
     'type':'gage',
-    'gage_IDs':['08117705'], # Approximated from San Bernard, look into trying 08117855
+    'gage_IDs':['08117705'],
     'temp_IDs':['8773146'],
     'lat':28.830051,
     'lon':-95.669998,
-    'ratio':0.33 # Increased KW
+    'ratio':0.33, # Increased KW
+    'notes':"Approximated from San Bernard, look into trying 08117855"
     },{
     'name':"Colorado River",
     'type':'gage',
@@ -306,11 +318,12 @@ inflows = [
     },{
     'name':"Carancahua Creek",
     'type':'gage',
-    'gage_IDs':['08162600'], # Assumed to be roughly equal to neighboring Tres Palacios
+    'gage_IDs':['08162600'],
     'temp_IDs':['8773146'],
     'lat':28.78435500,
     'lon':-96.41713900,
-    'ratio':1
+    'ratio':1,
+    'notes':"Assumed to be roughly equal to neighboring Tres Palacios based on watershed area"
     },{
     'name':"Lavaca River",
     'type':'gage',
@@ -318,7 +331,8 @@ inflows = [
     'temp_IDs':['8773259'],
     'lat':28.87785000,
     'lon':-96.57796600,
-    'ratio':2 # Doubled to account for Lake Texana outflow
+    'ratio':2,
+    'notes':"Doubled to account for Lake Texana outflow"
     },{
     'name':"Garcitas Creek",  # Added KW
     'type':'gage',
@@ -326,7 +340,8 @@ inflows = [
     'temp_IDs':['8773259'],
     'lat':28.789544,
     'lon':-96.695973,
-    'ratio':2 # Doubled to account for missing Arenosa Creek
+    'ratio':2,
+    'notes':"Doubled to account for missing Arenosa Creek"
     },{
     'name':"Placedo Creek",  # Added KW
     'type':'gage',
@@ -346,11 +361,12 @@ inflows = [
     },{
     'name':"Saint Charles Bay Inflows",  # Added KW
     'type':'gage',
-    'gage_IDs':['08189200'], # Assumed equal to neighboring Copano Creek
+    'gage_IDs':['08189200'],
     'temp_IDs':['8774770'],
     'lat':28.269495,
     'lon':-96.914733,
-    'ratio':1
+    'ratio':1,
+    'notes':"Assumed equal to neighboring Copano Creek"
     },{
     'name':"Copano Creek",  # Added KW
     'type':'gage',
@@ -374,7 +390,8 @@ inflows = [
     'temp_IDs':['8774770'],
     'lat':28.09909400,
     'lon':-97.28822700,
-    'ratio':1.15 # Scaled up slightly to account for Chiltipin Creek Watershed
+    'ratio':1.15,
+    'notes':"Scaled up slightly to account for Chiltipin Creek Watershed"
     },{
     'name':"Nueces River",
     'type':'gage',
@@ -402,11 +419,12 @@ inflows = [
     },{
     'name':"San Fernando/Tranquitas Creeks",
     'type':'gage',
-    'gage_IDs':['08211900','08212300','08212400'], # Los Olmos is also added here as a proxy for Gertrudis/Jaboncillos
+    'gage_IDs':['08211900','08212300','08212400'],
     'temp_IDs':['8776604'],
     'lat':27.40569200,
     'lon':-97.78286400,
-    'ratio':1
+    'ratio':1,
+    'notes':"Los Olmos is also added to this inflow as a proxy for Gertrudis/Jaboncillos"
     },{
     'name':"Los Olmos Creek",
     'type':'gage',

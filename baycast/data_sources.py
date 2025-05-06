@@ -789,6 +789,191 @@ class _USGS(DataSource):
             return
 
 #---------------------------------------------
+# IBWC Gages
+#---------------------------------------------
+class _IBWC(DataSource):
+    """
+    Child data_source class for International Boundary and Water Commission datasets
+    """
+    def __init__(self, simulation=None, **kwargs):
+        """
+        Initialize a IBWC object
+        """
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+        # Initialize DataSource
+        super().__init__(simulation)
+        
+        self.base_url = r'https://waterdata.ibwc.gov/AQWebportal/Export/DataSet?DataSet={variable}%40{ID}'+\
+            '&Calendar=CALENDARYEAR&DateRange=EntirePeriodOfRecord&UnitID=128&Conversion=Aggregate'+\
+            '&IntervalPoints=Daily&ApprovalLevels=False&Qualifiers=False&Step=1&ExportFormat=csv&Compressed=False'+\
+            '&RoundData=True&GradeCodes=False&InterpolationTypes=False&Timezone=0&_=1746569469775'
+        
+        self.var_names = {
+            'flow' : 'Discharge.Daily%20Rounded',
+            'wse' : 'Stage.Historic%20Daily'
+        }
+
+    def get_station_coordinates(self, ID):
+        """
+        Function will return the lat,lon coordinates of a IBWC gage ID
+        **Station locations accessed via USGS database**
+
+        **Inputs**
+            ID (str) : ID of station
+        **Outputs**
+            latitude (float) : Station latitude
+            longitude (float) : Station longitude
+        """
+        # Connect to station to get location
+        st, md = nwis.get_info(sites=[ID])
+        return st['dec_lat_va'][0], st['dec_long_va'][0]
+
+    def _get_streamflow(self,
+                        IDs,
+                        save=True,
+                        output=False,
+                        overwrite=True,
+                        **kwargs):
+        """
+        For a list of IBWC gage IDs, download daily discharge. Automatically
+        downloads entire time series.
+
+        **Inputs**
+            IDs (list of str) : List of IBWC gage IDs from
+                which to download data.
+            save (bool) : Whether to save the downloaded inflow data in
+                .csv format to the relevant data folder. Default True
+            output (bool) : Whether to return the inflow data after the
+                function call. Default False.
+            overwrite (bool) : If save is True, this flag will determines
+                whether we overwrite any data already saved on disk.
+        **Outputs**
+            flows (pandas.Dataframe) : Daily discharge observations.
+                Only returned if output flag is True.
+        """
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        if self.simulation.simulation_mode == 'forecast':
+            end_date = self.simulation.time_now
+        else:
+            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+        # Create dataframe with datetime index
+        flows = self._initialize_datetime_df(begin_date, end_date, freq='1D').tz_localize(None)
+
+        # Loop through IBWC gage IDs
+        for n, ID in enumerate(IDs):
+            # Request streamflow
+            url = self._url_constructor('flow',ID)
+            gage_flow = pd.read_csv(url, encoding='unicode_escape', header=4)
+            
+            # Reformat the file a bit
+            gage_flow = gage_flow.iloc[:-1] # Delete disclaimer in last row
+            gage_flow.index = pd.to_datetime(
+                gage_flow[gage_flow.keys()[0]], format='%Y%m%d %H:%M:%S')
+            gage_flow = gage_flow[[gage_flow.keys()[-1]]]
+            gage_flow = gage_flow.rename(columns={gage_flow.keys()[0]: ID+'R'})
+            # Filter out obvious instrument errors
+            gage_flow[gage_flow < 0] = np.nan
+            gage_flow[gage_flow > 100000] = np.nan
+            # Save into combined dataframe
+            flows = flows.join(gage_flow.tz_localize(None))
+
+        if self.simulation.verbose:
+            print("Discharge successfully downloaded from IBWC! Here's an output snippet:")
+            print(flows.head())
+        if save:
+            # Save to data folder
+            basename = 'IBWC_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+                                                end_date.strftime('%Y%m%d'))
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            if overwrite is True or not os.path.exists(filename):
+                flows.to_csv(filename, index_label='datetime')
+            else:
+                flows = self._append_existing_df(filename, flows)
+        if output:
+            return flows
+        else:
+            return
+
+    def _get_waterlevels(self,
+                         IDs,
+                         save=True,
+                         output=False,
+                         overwrite=True,
+                         **kwargs):
+        """
+        For a list of IBWC gage IDs, download water stage. Automatically
+        downloads entire time series.
+
+        **Inputs**
+            IDs (list of str) : List of IBWC gage IDs from
+                which to download data.
+            save (bool) : Whether to save the downloaded inflow data in
+                .csv format to the relevant data folder. Default True
+            output (bool) : Whether to return the inflow data after the
+                function call. Default False.
+            overwrite (bool) : If save is True, this flag will determines
+                whether we overwrite any data already saved on disk.
+        **Outputs**
+            waterlevels (pandas.Dataframe) : Water level observations.
+                Only returned if output flag is True.
+        """
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        if self.simulation.simulation_mode == 'forecast':
+            end_date = self.simulation.time_now
+        else:
+            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+        # Create dataframe with datetime index
+        waterlevels = self._initialize_datetime_df(begin_date, end_date, freq='1D').tz_localize(None)
+
+        # Loop through IBWC gage IDs
+        for n, ID in enumerate(IDs):
+            # Request streamflow
+            url = self._url_constructor('wse',ID)
+            wlevel = pd.read_csv(url, encoding='unicode_escape', header=4)
+            
+            # Reformat the file a bit
+            wlevel = wlevel.iloc[:-1] # Delete disclaimer in last row
+            wlevel.index = pd.to_datetime(
+                wlevel[wlevel.keys()[0]], format='%Y%m%d %H:%M:%S')
+            wlevel = wlevel[[wlevel.keys()[-1]]]
+            wlevel = wlevel.rename(columns={wlevel.keys()[0]: ID+'R'})
+            # Save into combined dataframe
+            waterlevels = waterlevels.join(wlevel.tz_localize(None))
+
+        if self.simulation.verbose:
+            print("Water levels successfully downloaded from IBWC! Here's an output snippet:")
+            print(waterlevels.head())
+        if save:
+            # Save to data folder
+            basename = 'IBWC_wse_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+                                                end_date.strftime('%Y%m%d'))
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            if overwrite is True or not os.path.exists(filename):
+                waterlevels.to_csv(filename, index_label='datetime')
+            else:
+                waterlevels = self._append_existing_df(filename, waterlevels)
+        if output:
+            return waterlevels
+        else:
+            return
+
+    def _url_constructor(self, variable, ID):
+        """
+        Construct server URL for IBWC timeseries data.
+        Optional variables are flow and wse.
+        """
+        url = self.base_url.format(
+            variable = self.var_names[variable],
+            ID = ID
+        )
+        return fr"{url}"
+
+
+#---------------------------------------------
 # North American Mesoscale (NAM) Wind Forecasts
 #---------------------------------------------
 # TO-DO: Replace this with new gridded product
@@ -1407,6 +1592,7 @@ class _WDFT(DataSource):
 #---------------------------------------------
 NOAA = _NOAA()
 USGS = _USGS()
+IBWC = _IBWC()
 # NAM = _NAM()
 GFS = _GFS()
 NARR = _NARR()
