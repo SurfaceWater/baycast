@@ -1223,7 +1223,6 @@ class Meteorology():
             met_rad.to_netcdf(filename.format(n=n,pri=config.met_priority_NARR), unlimited_dims='time')
         return
 
-
 class Fluvial():
     """
     Class for adding fluvial inflows to a SCHISM model
@@ -1240,6 +1239,50 @@ class Fluvial():
 
     def __str__(self):
         return 'inflows'
+
+    def generate(self):
+        return
+
+    def sort_gage_IDs(self, key='gage_IDs'):
+        """
+        Sort through all inflows to find the observation stations at which we
+        need to download a given data type, as specified by the inflows key name.
+        
+        **Inputs**
+            key (str) : Key of the 'inflows' dictionary through which to search.
+                Options are currently 'gage_IDs' and 'temp_IDs'
+        **Outputs**
+            Three lists of station IDs in the order (IDs_NOAA, IDs_USGS, IDs_IBWC)
+        """
+        IDs_noaa = [] # Initialize lists
+        IDs_usgs = []
+        IDs_ibwc = []
+
+        for inflow in self.simulation.inflow_settings:
+            for gage_ID in inflow[key]:
+                if '|' not in gage_ID:
+                    if len(gage_ID)==7:
+                        IDs_noaa.extend([gage_ID])
+                    elif len(gage_ID)==8:
+                        IDs_usgs.extend([gage_ID])
+                    elif len(gage_ID)==9:
+                        IDs_ibwc.extend([gage_ID])
+                else:
+                    gage_options = gage_ID.split('|')
+                    for gage_option in gage_options:
+                        if len(gage_option)==7:
+                            IDs_noaa.extend([gage_option])
+                        elif len(gage_option)==8:
+                            IDs_usgs.extend([gage_option])
+                        elif len(gage_option)==9:
+                            IDs_ibwc.extend([gage_option])
+                        else:
+                            print('Gage %s not recognized' % gage_option)
+
+        IDs_noaa = sorted(list(set(IDs_noaa)))
+        IDs_usgs = sorted(list(set(IDs_usgs)))
+        IDs_ibwc = sorted(list(set(IDs_ibwc)))
+        return IDs_noaa, IDs_usgs, IDs_ibwc
 
 class Hotstart():
     """
@@ -1426,7 +1469,6 @@ class Hotstart():
         xrds['tr_nd0'] = xrds['tr_nd']
 
         return xrds
-
 
 class Tide():
     """

@@ -37,7 +37,7 @@ met_priority_GFS = 1 # Priority level to use for GFS meteorology, higher # == hi
 # met_priority_HRRR = 2 # Priority level to use for HRRR meteorology, higher # == higher priority
 met_priority_NARR = 3 # Priority level to use for NARR meteorology, higher # == higher priority
 
-inflows = [
+inflow_settings = [
     {
     'name':"Alabama/Tombigbee River",
     'type':'gage',
@@ -444,7 +444,7 @@ inflows = [
     },{
     'name':"Rio Grande",
     'type':'gage',
-    'gage_IDs':['I0847500'], # IBWC gage
+    'gage_IDs':['I08475000'], # IBWC gage
     'temp_IDs':['08473575|08470500|8776604'],
     'lat':25.936475,
     'lon':-97.289999,

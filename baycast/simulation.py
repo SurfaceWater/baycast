@@ -48,6 +48,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.time_end = config.time_end
         self.duration = config.duration
         self.tide_names = config.tide_names
+        self.inflow_settings = config.inflow_settings
         self.verbose = config.verbose
         self._parentdir = config._parentdir
         self._simdir = config._simdir
