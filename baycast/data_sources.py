@@ -45,37 +45,38 @@ class DataSource():
         **Inputs**
             variable (str) : Environmental variable to download. Recognized options
                 include waterlevels, tidepredictions, winds, currents, streamflow,
-                meteorology, ocean, and salinity
+                meteorology, ocean, salinity, and temperature (and some common aliases)
         """
         if simulation is not None:
             self.simulation = simulation
 
         try:
-            if variable == 'waterlevels':
+            variable = variable.replace('_','').lower()
+            if variable in ['wse','waterlevel','waterlevels','surfel']:
                 output = self._get_waterlevels(**kwargs)
                 return output
-            elif variable == 'tidepredictions':
+            elif variable in ['tidepred','tidepredictions']:
                 output = self._get_tidepredictions(**kwargs)
                 return output
-            elif variable == 'winds':
+            elif variable in ['wind','winds','windvel','windvelocity']:
                 output = self._get_winds(**kwargs)
                 return output
-            elif variable == 'meteorology':
+            elif variable in ['met','meteorology','precip','precipitation','rad','radiation','rainfall','pressure','humidity']:
                 output = self._get_met(**kwargs)
                 return output
-            elif variable == 'ocean':
+            elif variable in ['ocean']:
                 output = self._get_ocean(**kwargs)
                 return output
-            elif variable == 'currents':
+            elif variable in ['vel','currents','watervel','watervelocity','u','v','uvel','vvel']:
                 output = self._get_currents(**kwargs)
                 return output
-            elif variable == 'streamflow':
+            elif variable in ['q','flow','streamflow','discharge']:
                 output = self._get_streamflow(**kwargs)
                 return output
-            elif variable == 'salinity':
+            elif variable in ['s','sal','salinity','seasurfacesalinity']:
                 output = self._get_salinity(**kwargs)
                 return output
-            elif variable == 'temperature':
+            elif variable in ['t','temp','temperature','watertemp','watertemperature']:
                 output = self._get_temp(**kwargs)
                 return output
             else:
@@ -524,7 +525,8 @@ class _NOAA(DataSource):
                   **kwargs):
         """
         For a list of NOAA station IDs, download temperature corresponding
-        to date range for a given Simulation object.
+        to date range for a given Simulation object. Automatically returns
+        a daily average.
 
         **Inputs**
             IDs (list of str) : List of NOAA tide station IDs from
@@ -536,7 +538,7 @@ class _NOAA(DataSource):
             overwrite (bool) : If save is True, this flag will determines
                 whether we overwrite any data already saved on disk.
         **Outputs**
-            tidepred (pandas.Dataframe) : Water temperature observations.
+            temps (pandas.Dataframe) : Water temperature observations.
                 Only returned if output flag is True.
         """
         # Date range for which we want data, add 1-day buffer
