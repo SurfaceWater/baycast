@@ -75,6 +75,9 @@ class DataSource():
             elif variable == 'salinity':
                 output = self._get_salinity(**kwargs)
                 return output
+            elif variable == 'temperature':
+                output = self._get_temp(**kwargs)
+                return output
             else:
                 raise TypeError("Variable type not recognized")
         except:
@@ -788,6 +791,71 @@ class _USGS(DataSource):
         else:
             return
 
+    def _get_temp(self,
+                  IDs,
+                  save=False,
+                  output=True,
+                  overwrite=False,
+                  **kwargs):
+        """
+        For a given USGS gage ID, download temperatures corresponding
+        to date range for a given Simulation object. Automatically returns a daily average.
+
+        **Inputs**
+            IDs (list of str) : List of USGS gage IDs from
+                which to download data.
+            save (bool) : Whether to save the downloaded water level data in
+                .csv format to the relevant data folder. Default False.
+            output (bool) : Whether to return the water level data after the
+                function call. Default True.
+            overwrite (bool) : If save is True, this flag will determines
+                whether we overwrite any data already saved on disk.
+        **Outputs**
+            temps (pandas.Dataframe) : Temperature observations.
+                Only returned if output flag is True.
+        """
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        if self.simulation.simulation_mode == 'forecast':
+            end_date = self.simulation.time_now
+            end = None # No need to specify
+        else:
+            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+            end = end_date.strftime('%Y-%m-%d')
+        # Create dataframe with datetime index
+        temps = self._initialize_datetime_df(begin_date, end_date, freq='1D').tz_localize(None)
+
+        # Loop through USGS gage IDs
+        for n, ID in enumerate(IDs):
+            # Grab water level data
+            tdata = nwis.get_record(sites=ID, service='iv', 
+                                    parameterCd='00010',
+                                    start=begin_date.strftime('%Y-%m-%d'),
+                                    end=end)
+            tdata = tdata.tz_localize(None)
+            # Keep just the first column returned, there may be multiple sensors
+            tdata = tdata[[tdata.keys()[0]]].tz_localize(None)
+            tdata.columns = ['08067252'] # Change column name
+            # Resample to daily average
+            temps = temps.join(tdata.resample('D').mean())
+        
+        if self.simulation.verbose:
+            print("Temperature successfully downloaded from USGS! Here's an output snippet:")
+            print(temps.head())
+        if save:
+            # Save to data folder
+            basename = 'USGS_temp_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+                                                end_date.strftime('%Y%m%d'))
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            if overwrite is True or not os.path.exists(filename):
+                temps.to_csv(filename, index_label='datetime')
+            else:
+                temps = self._append_existing_df(filename, temps)
+        if output:
+            return temps
+        else:
+            return
+
 #---------------------------------------------
 # IBWC Gages
 #---------------------------------------------
@@ -907,7 +975,6 @@ class _IBWC(DataSource):
             ID = ID
         )
         return fr"{url}"
-
 
 #---------------------------------------------
 # North American Mesoscale (NAM) Wind Forecasts
