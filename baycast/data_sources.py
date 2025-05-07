@@ -516,6 +516,179 @@ class _NOAA(DataSource):
         else:
             return
 
+    def _get_waterlevels(self,
+                         IDs,
+                         save=True,
+                         output=False,
+                         overwrite=False,
+                         freq="1H",
+                         fill=True,
+                         **kwargs):
+        """
+        For a list of NOAA station IDs, download water levels corresponding
+        to date range for a given Simulation object.
+
+        **Inputs**
+            IDs (list of str) : List of NOAA tide station IDs from
+                which to download data.
+            save (bool) : Whether to save the downloaded tide data in
+                .csv format to the relevant data folder. Default True
+            output (bool) : Whether to return the tide data after the
+                function call. Default False.
+            overwrite (bool) : If save is True, this flag will determines
+                whether we overwrite any data already saved on disk.
+            freq (str) : Temporal frequency at which to return tide data,
+                in str format recognizable to Pandas.date_range(). Defaults
+                to hourly.
+            fill (bool) : Whether to fill NaNs in the returned data. Should
+                be True for boundary condition data, False for validation.
+        **Outputs**
+            waterlevels (pandas.Dataframe) : Tidal water surface elevation
+                observations. Only returned if output flag is True.
+        """
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        if self.simulation.simulation_mode == 'forecast':
+            end_date = self.simulation.time_now
+        else:
+            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+
+        # Create dataframe with datetime index
+        waterlevels = self._initialize_datetime_df(begin_date, end_date, freq).tz_localize(None)
+
+        # Loop through NOAA station IDs
+        for n, ID in enumerate(IDs):
+            station = nc.Station(ID) # Connect to station
+
+            # Check to see if this station's data overlaps with simulation window
+            # data_avail = _compare_NOAA_data_inventory(station,begin_date,end_date)
+            # if not data_avail:
+                # No data overlap, skip to next station
+                # continue
+
+            # Check multiple products until we get all the data we want:
+            for product in ['water_level','hourly_height']:
+                # Request water levels
+                station_waterlevels = station.get_data(
+                    begin_date=begin_date.strftime('%Y%m%d %H:%M'),
+                    end_date=end_date.strftime('%Y%m%d %H:%M'),
+                    product=product,
+                    datum=config.datum,
+                    units=config.units,
+                    time_zone="gmt")
+
+                # Get rid of columns that aren't "value" (v), rename column to station ID
+                station_waterlevels = station_waterlevels[['v']].rename(
+                    columns={'v': ID})
+
+                # Create temporary dataframe at high temp. res, used to fill NaNs
+                if fill:
+                    fillgaps = self._initialize_datetime_df(
+                        begin_date, end_date, '6 min').tz_localize(None)
+                    # Resample to consistent 6-min intervals to interpolate
+                    station_waterlevels = fillgaps.join(station_waterlevels)
+                    # Fill up to 6 hours of NaNs using interpolation:
+                    station_waterlevels.interpolate(
+                        'time', limit=60, limit_area='inside', inplace=True)
+                # Save into combined dataframe at actual desired temporal resolution
+                station_waterlevels.dropna(subset=ID, inplace=True)
+                try:
+                    waterlevels = waterlevels.join(station_waterlevels)
+                except ValueError:
+                    # If column already exists, just try to fill NaNs
+                    waterlevels[ID].fillna(station_waterlevels[ID], inplace=True)
+                
+                # Check whether we have gotten sufficient data
+                nan_fraction = float(waterlevels.isna().sum()[ID]) / len(waterlevels)
+                if nan_fraction < 0.05:
+                    # No need to check other product
+                    break
+
+        if self.simulation.verbose:
+            print("Water levels successfully downloaded from NOAA! Here's an output snippet:")
+            print(waterlevels.head())
+        if save:
+            # Save to data folder
+            basename = 'NOAA_wse_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+                                               end_date.strftime('%Y%m%d'))
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            if overwrite is True or not os.path.exists(filename):
+                waterlevels.to_csv(filename, index_label='datetime')
+            else:
+                waterlevels = self._append_existing_df(filename, waterlevels)
+        if output:
+            return waterlevels
+        else:
+            return
+
+    def _get_temp(self,
+                  IDs,
+                  save=True,
+                  output=False,
+                  overwrite=False,
+                  **kwargs):
+        """
+        For a list of NOAA station IDs, download temperature corresponding
+        to date range for a given Simulation object.
+
+        **Inputs**
+            IDs (list of str) : List of NOAA tide station IDs from
+                which to download data.
+            save (bool) : Whether to save the downloaded tide data in
+                .csv format to the relevant data folder. Default True
+            output (bool) : Whether to return the tide data after the
+                function call. Default False.
+            overwrite (bool) : If save is True, this flag will determines
+                whether we overwrite any data already saved on disk.
+        **Outputs**
+            tidepred (pandas.Dataframe) : Water temperature observations.
+                Only returned if output flag is True.
+        """
+        # Date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        if self.simulation.simulation_mode == 'forecast':
+            end_date = self.simulation.time_now
+        else:
+            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+
+        # Create dataframe with datetime index
+        temps = self._initialize_datetime_df(begin_date, end_date, '1D').tz_localize(None)
+
+        # Loop through NOAA station IDs
+        for n, ID in enumerate(IDs):
+            station = nc.Station(ID) # Connect to station
+            # Request tide predictions
+            station_temp = station.get_data(
+                begin_date=begin_date.strftime('%Y%m%d %H:%M'),
+                end_date=end_date.strftime('%Y%m%d %H:%M'),
+                product="water_temperature",
+                interval='h',
+                units=config.units,
+                time_zone="gmt")
+
+            # Get rid of columns that aren't "value" (v), rename column to station ID
+            station_temp = station_temp[['v']].rename(
+                columns={'v': ID})
+            # Resample to daily average
+            temps = temps.join(station_temp.resample('D').mean())
+
+        if self.simulation.verbose:
+            print("Temperature successfully downloaded from NOAA! Here's an output snippet:")
+            print(temps.head())
+        if save:
+            # Save to data folder
+            basename = 'NOAA_temp_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+                                                end_date.strftime('%Y%m%d'))
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            if overwrite is True or not os.path.exists(filename):
+                temps.to_csv(filename, index_label='datetime')
+            else:
+                temps = self._append_existing_df(filename, temps)
+        if output:
+            return temps
+        else:
+            return
+
     def get_stations_from_bbox(self, lat_coords, lon_coords, datatype='historicwl'):
         """
         Local implementation of noaa_coops.Station.get_stations_from_bbox() which
@@ -827,15 +1000,14 @@ class _USGS(DataSource):
 
         # Loop through USGS gage IDs
         for n, ID in enumerate(IDs):
-            # Grab water level data
+            # Grab temperature data
             tdata = nwis.get_record(sites=ID, service='iv', 
                                     parameterCd='00010',
                                     start=begin_date.strftime('%Y-%m-%d'),
                                     end=end)
-            tdata = tdata.tz_localize(None)
             # Keep just the first column returned, there may be multiple sensors
             tdata = tdata[[tdata.keys()[0]]].tz_localize(None)
-            tdata.columns = ['08067252'] # Change column name
+            tdata.columns = [ID] # Change column name
             # Resample to daily average
             temps = temps.join(tdata.resample('D').mean())
         
