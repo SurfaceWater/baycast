@@ -58,7 +58,7 @@ class DataSource():
             elif variable in ['tidepred','tidepredictions']:
                 output = self._get_tidepredictions(**kwargs)
                 return output
-            elif variable in ['wind','winds','windvel','windvelocity']:
+            elif variable in ['wind','winds','windvel','windvelocity','windspeed']:
                 output = self._get_winds(**kwargs)
                 return output
             elif variable in ['met','meteorology','precip','precipitation','rad','radiation','rainfall','pressure','humidity']:
@@ -202,14 +202,17 @@ class _NOAA(DataSource):
 
             # Check multiple products until we get all the data we want:
             for product in ['water_level','hourly_height']:
-                # Request water levels
-                station_waterlevels = station.get_data(
-                    begin_date=begin_date.strftime('%Y%m%d %H:%M'),
-                    end_date=end_date.strftime('%Y%m%d %H:%M'),
-                    product=product,
-                    datum=config.datum,
-                    units=config.units,
-                    time_zone="gmt")
+                try:
+                    # Request water levels
+                    station_waterlevels = station.get_data(
+                        begin_date=begin_date.strftime('%Y%m%d %H:%M'),
+                        end_date=end_date.strftime('%Y%m%d %H:%M'),
+                        product=product,
+                        datum=config.datum,
+                        units=config.units,
+                        time_zone="gmt")
+                except:
+                    continue
 
                 # Get rid of columns that aren't "value" (v), rename column to station ID
                 station_waterlevels = station_waterlevels[['v']].rename(
@@ -288,15 +291,18 @@ class _NOAA(DataSource):
         # Loop through NOAA station IDs
         for n, ID in enumerate(IDs):
             station = nc.Station(ID) # Connect to station
-            # Request tide predictions
-            station_tidepred = station.get_data(
-                begin_date=begin_date.strftime('%Y%m%d %H:%M'),
-                end_date=end_date.strftime('%Y%m%d %H:%M'),
-                product="predictions",
-                datum=config.datum,
-                interval='h',
-                units=config.units,
-                time_zone="gmt")
+            try:
+                # Request tide predictions
+                station_tidepred = station.get_data(
+                    begin_date=begin_date.strftime('%Y%m%d %H:%M'),
+                    end_date=end_date.strftime('%Y%m%d %H:%M'),
+                    product="predictions",
+                    datum=config.datum,
+                    interval='h',
+                    units=config.units,
+                    time_zone="gmt")
+            except:
+                continue
 
             # Often returns duplicate dates for some reason, filter those out:
             station_tidepred = station_tidepred[~station_tidepred.index.duplicated(keep='first')]
@@ -360,14 +366,17 @@ class _NOAA(DataSource):
         # Loop through NOAA station IDs
         for n, ID in enumerate(IDs):
             station = nc.Station(ID) # Connect to station
-            # Request wind observations
-            station_winds = station.get_data(
-                begin_date=begin_date.strftime('%Y%m%d %H:%M'),
-                end_date=end_date.strftime('%Y%m%d %H:%M'),
-                product="wind",
-                interval='h',
-                units=config.units,
-                time_zone="gmt")
+            try:
+                # Request wind observations
+                station_winds = station.get_data(
+                    begin_date=begin_date.strftime('%Y%m%d %H:%M'),
+                    end_date=end_date.strftime('%Y%m%d %H:%M'),
+                    product="wind",
+                    interval='h',
+                    units=config.units,
+                    time_zone="gmt")
+            except:
+                continue
 
             # Get rid of columns that aren't speed/dir, add station ID to column names
             station_winds = station_winds[['s','d']].rename(
@@ -554,14 +563,17 @@ class _NOAA(DataSource):
         # Loop through NOAA station IDs
         for n, ID in enumerate(IDs):
             station = nc.Station(ID) # Connect to station
-            # Request tide predictions
-            station_temp = station.get_data(
-                begin_date=begin_date.strftime('%Y%m%d %H:%M'),
-                end_date=end_date.strftime('%Y%m%d %H:%M'),
-                product="water_temperature",
-                interval='h',
-                units=config.units,
-                time_zone="gmt")
+            try:
+                # Request tide predictions
+                station_temp = station.get_data(
+                    begin_date=begin_date.strftime('%Y%m%d %H:%M'),
+                    end_date=end_date.strftime('%Y%m%d %H:%M'),
+                    product="water_temperature",
+                    interval='h',
+                    units=config.units,
+                    time_zone="gmt")
+            except:
+                continue
 
             # Get rid of columns that aren't "value" (v), rename column to station ID
             station_temp = station_temp[['v']].rename(
@@ -760,11 +772,13 @@ class _USGS(DataSource):
                 # If 72137_Mean or 00060_Mean unavailable, skip it
                 continue
             # Filter out obvious instrument errors
-            gage_flow[gage_flow < -1000] = np.nan
-            gage_flow[gage_flow > 100000] = np.nan
+            gage_flow[gage_flow < -1e3] = np.nan
+            gage_flow[gage_flow > 1e7] = np.nan
             # Save into combined dataframe
             flows = flows.join(gage_flow.tz_localize(None))
 
+        if config.units == 'metric':
+            flows *= 0.028316847 # Convert from cfs to m3/s
         if self.simulation.verbose:
             print("Discharge successfully downloaded from USGS! Here's an output snippet:")
             print(flows.head())
@@ -844,6 +858,8 @@ class _USGS(DataSource):
         # Add ID to column names
         waterlevels.columns = [ID+'_'+code for code in waterlevels.columns]
         
+        if config.units == 'metric':
+            waterlevels *= 0.3048 # Convert from ft to m
         if self.simulation.verbose:
             print("Water level successfully downloaded from USGS! Here's an output snippet:")
             print(waterlevels.head())
@@ -863,8 +879,8 @@ class _USGS(DataSource):
 
     def _get_temp(self,
                   IDs,
-                  save=False,
-                  output=True,
+                  save=True,
+                  output=False,
                   overwrite=False,
                   **kwargs):
         """
@@ -894,12 +910,17 @@ class _USGS(DataSource):
             end = end_date.strftime('%Y-%m-%d')
         # Create dataframe with datetime index
         temps = self._initialize_datetime_df(begin_date, end_date, freq='1D').tz_localize(None)
+        
+        if config.units == 'metric':
+            paramCd = '00010' # degC
+        else:
+            paramCd = '00011' # degF
 
         # Loop through USGS gage IDs
         for n, ID in enumerate(IDs):
             # Grab temperature data
             tdata = nwis.get_record(sites=ID, service='iv', 
-                                    parameterCd='00010',
+                                    parameterCd=paramCd,
                                     start=begin_date.strftime('%Y-%m-%d'),
                                     end=end)
             # Keep just the first column returned, there may be multiple sensors
@@ -907,7 +928,7 @@ class _USGS(DataSource):
             tdata.columns = [ID] # Change column name
             # Resample to daily average
             temps = temps.join(tdata.resample('D').mean())
-        
+
         if self.simulation.verbose:
             print("Temperature successfully downloaded from USGS! Here's an output snippet:")
             print(temps.head())

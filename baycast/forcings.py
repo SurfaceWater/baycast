@@ -1282,7 +1282,78 @@ class Fluvial():
         IDs_noaa = sorted(list(set(IDs_noaa)))
         IDs_usgs = sorted(list(set(IDs_usgs)))
         IDs_ibwc = sorted(list(set(IDs_ibwc)))
+        IDs_ibwc = [i[1:] for i in IDs_ibwc] # Get rid of starting I in each ID
         return IDs_noaa, IDs_usgs, IDs_ibwc
+
+    def build_hindcast(self, keyword='flow'):
+        """
+        Sorts through the downloaded data for streamflow/temperature and creates a timeseries
+        for each inflow point. Returns a cleaned pandas dataframe with data for all hindcast
+        days and NaNs for all forecast days.
+        
+        **Inputs**
+            keyword (str) : Either 'flow' or 'temp'; specifies which data type to use
+        **Outputs**
+            Pandas dataframe containing cleaned hindcast data, with one column for each inflow
+        """
+        import glob
+        keyterm = {'flow':'gage_IDs','temp':'temp_IDs'}
+
+        dfs = []
+        # Use glob to find all files with 'flow' in the filename
+        files = glob.glob(os.path.join(sim._parentdir,'data','OBS','*%s*.csv' % keyword))
+        for file_path in files:
+            dfs.append(pd.read_csv(file_path, index_col='datetime',
+                       parse_dates=True, infer_datetime_format=True))
+        # Combine all files into one DataFrame
+        df = pd.concat(dfs, axis=1)
+        
+        # First gap-filling:
+        df = df.interpolate(method='linear', limit=7).ffill().bfill() # newer pandas allows limit_area='outside' for ffill/bfill, add asap
+        
+        # Initialize a new container for the inflows matching the simulation window
+        data = baycast.DataSource._initialize_datetime_df(sim.time_start, sim.time_end, freq='1D').tz_localize(None)
+
+        # Loop through inflows
+        for inflow in sim.inflow_settings:
+            data[inflow['name']] = np.nan # Initialize inflow column to NaN
+            factor = inflow['ratio'] # only used for keyword=='flow'
+
+            # Loop through all associated gages
+            for n, gage_ID in enumerate(inflow[keyterm[keyword]]):
+                gage_ID = gage_ID.replace('I','') # Delete I from IBWC gages
+                if '|' not in gage_ID:
+                    # If there's only one option, just find column and add data
+                    gage_col = [col for col in df.columns if gage_ID in col][0]
+                    if n==0:
+                        # Replace NaNs with flow data
+                        data[inflow['name']] = data[inflow['name']].fillna(df[gage_col])
+                    elif n>0 and keyword=='flows':
+                        # Sum over inflows
+                        data[inflow['name']] += df[gage_col]
+                else:
+                    # For multiple options, initialize a new container for just that river
+                    multiflow = baycast.DataSource._initialize_datetime_df(sim.time_start, sim.time_end, freq='1D').tz_localize(None)
+                    multiflow[inflow['name']] = np.nan
+                    gage_options = gage_ID.split('|') # Find all gage options
+                    for gage_option in gage_options:
+                        try:
+                            # Check for that gage in order of priority. If it exists, fill NaNs
+                            gage_col = [col for col in df.columns if gage_option in col][0]
+                            multiflow[inflow['name']] = multiflow[inflow['name']].fillna(df[gage_col])
+                        except:
+                            continue
+                    # Once that river has been processed, either fill or add that data to inflow. 
+                    if n==0:
+                        data[inflow['name']] = data[inflow['name']].fillna(multiflow[inflow['name']])
+                    elif n>0 and keyword=='flows':
+                        data[inflow['name']] += multiflow[inflow['name']]
+
+            if keyword=='flow':
+                # Mutliply each flow by flow factor    
+                data[inflow['name']] *= factor
+        
+        return data
 
 class Hotstart():
     """

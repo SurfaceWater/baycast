@@ -39,7 +39,7 @@ met_priority_NARR = 3 # Priority level to use for NARR meteorology, higher # == 
 
 inflow_settings = [
     {
-    'name':"Alabama/Tombigbee River",
+    'name':"Alabama/Tombigbee Rivers",
     'type':'gage',
     'gage_IDs':['02428400','02469761'],
     'temp_IDs':['8737048'], # 8 digits is USGS, 7 is NOAA
@@ -132,7 +132,7 @@ inflow_settings = [
     'name':"Trinity River",
     'type':'gage',
     'gage_IDs':['08077252|08067250|08067000'], # Added redundancy
-    'temp_IDs':['08067252'],
+    'temp_IDs':['08067252|08067000'],
     'lat':29.87971100,
     'lon':-94.74161800,
     'ratio':0.8,
@@ -140,8 +140,8 @@ inflow_settings = [
     },{
     'name':"Trinity Floodplain", # Not present in rivers.bp
     'type':'gage',
-    'gage_IDs':['08067252'],
-    'temp_IDs':['08067252'],
+    'gage_IDs':['08077252|08067250|08067000'],
+    'temp_IDs':['08067252|08067000'],
     'lat':29.870763,
     'lon':-94.785713,
     'ratio':0.2,
@@ -260,7 +260,7 @@ inflow_settings = [
     'name':"Oyster Creek",  # Added KW
     'type':'gage',
     'gage_IDs':['08116650'],
-    'temp_IDs':['8773146'],
+    'temp_IDs':['8772471'],
     'lat':29.040769,
     'lon':-95.370646,
     'ratio':0.04,
@@ -269,7 +269,7 @@ inflow_settings = [
     'name':"Brazos River",
     'type':'gage',
     'gage_IDs':['08116650|08114000'],
-    'temp_IDs':['8773146'],
+    'temp_IDs':['8772471|08117300'],
     'lat':29.04000600,
     'lon':-95.54428900,
     'ratio':1
@@ -293,12 +293,12 @@ inflow_settings = [
     },{
     'name':"Caney Creek",
     'type':'gage',
-    'gage_IDs':['08117705'],
+    'gage_IDs':['08117855'],
     'temp_IDs':['8773146'],
     'lat':28.830051,
     'lon':-95.669998,
-    'ratio':0.33, # Increased KW
-    'notes':"Approximated from San Bernard, look into trying 08117855"
+    'ratio':1.5, # Increased KW
+    'notes':"Switched to Caney Creek gage, scaled up to add flow from Linnville Bayou. Can also be approximated as ~33% of San Bernard"
     },{
     'name':"Colorado River",
     'type':'gage',
@@ -354,7 +354,7 @@ inflow_settings = [
     'name':"Guadalupe/San Antonio Rivers",
     'type':'gage',
     'gage_IDs':['08188810|08188800'], # Removed 08188060, strangely far upstream
-    'temp_IDs':['8773037'],
+    'temp_IDs':['08188500|8773037'],
     'lat':28.507125,
     'lon':-96.890402,
     'ratio':1
@@ -362,7 +362,7 @@ inflow_settings = [
     'name':"Saint Charles Bay Inflows",  # Added KW
     'type':'gage',
     'gage_IDs':['08189200'],
-    'temp_IDs':['8774770'],
+    'temp_IDs':['8774770|08188500'],
     'lat':28.269495,
     'lon':-96.914733,
     'ratio':1,
@@ -371,7 +371,7 @@ inflow_settings = [
     'name':"Copano Creek",  # Added KW
     'type':'gage',
     'gage_IDs':['08189200'],
-    'temp_IDs':['8774770'],
+    'temp_IDs':['8774770|08188500'],
     'lat':28.202862,
     'lon':-97.017343,
     'ratio':1
@@ -379,7 +379,7 @@ inflow_settings = [
     'name':"Mission River",
     'type':'gage',
     'gage_IDs':['08189500'],
-    'temp_IDs':['8774770'],
+    'temp_IDs':['8774770|08188500'],
     'lat':28.19087700,
     'lon':-97.19998500,
     'ratio':1
@@ -387,7 +387,7 @@ inflow_settings = [
     'name':"Aransas River",
     'type':'gage',
     'gage_IDs':['08189700'],
-    'temp_IDs':['8774770'],
+    'temp_IDs':['8774770|08188500'],
     'lat':28.09909400,
     'lon':-97.28822700,
     'ratio':1.15,
@@ -396,7 +396,7 @@ inflow_settings = [
     'name':"Nueces River",
     'type':'gage',
     'gage_IDs':['08211500|08211200'],
-    'temp_IDs':['08211200'],
+    'temp_IDs':['08211200|08211502'],
     'lat':27.87239400,
     'lon':-97.61220400,
     'ratio':1
@@ -404,7 +404,7 @@ inflow_settings = [
     'name':"Oso Creek",  # Added KW
     'type':'gage',
     'gage_IDs':['08211520'],
-    'temp_IDs':['08211200'],
+    'temp_IDs':['08211200|08211502'],
     'lat':27.636985,
     'lon':-97.377514,
     'ratio':1
