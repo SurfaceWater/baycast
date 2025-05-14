@@ -534,7 +534,7 @@ class IO_GEOM():
 
         # Make sure node locations exist
         if getattr(self,'x',None) is None:
-            self.load_nodes()
+            self.read_gr3()
         
         # Generate STRtree for querying points (if it doesn't already exist)
         if getattr(self,'ndtree',None) is None:
@@ -551,6 +551,49 @@ class IO_GEOM():
             pcoord = Point(coordinates[0], coordinates[1])
             # Find node indices
             idx = self.ndtree.nearest(pcoord)
+
+        return idx
+
+    def nearest_elem(self, coordinates):
+        """
+        Function returns the element ID nearest to the query coordinates.
+        NOTE that element ID is returned in PYTHON INDEX, i.e. starting from 0!
+        
+        **Inputs**
+            coordinates (list or tuple) : Coordinates at which to find nearest
+                elements; accepts single (x,y) or many [(x1,y1),(x2,y2)]
+        **Outputs**
+            idx (list or int) : Element indices (in Python convention!) nearest
+                to input coordinates; returns list if multiple coordinates are
+                provided, returns int if only one is provided.
+            Also saves the mesh STRtree to 'ndtree_elem' attribute to speed up new queries
+        """
+        import shapely
+        from shapely.geometry import Point
+
+        # Make sure node locations exist
+        if getattr(self,'x',None) is None:
+            self.read_gr3()
+        
+        # Find centroid x,y of elements
+        elem_x = self.interp_node_to_elem(self.x)
+        elem_y = self.interp_node_to_elem(self.y)
+        
+        # Generate STRtree for querying points (if it doesn't already exist)
+        if getattr(self,'ndtree_elem',None) is None:
+            self.ndtree_elem = shapely.STRtree([Point(x, elem_y[n]) for n, x in enumerate(elem_x)])
+
+        # Convert coordinates to shapely 'Point' objects
+        try:
+            # This will work if more than one coordinate is provided
+            pcoord = [Point(c[0], c[1]) for c in coordinates]
+            # Find node indices
+            idx = self.ndtree_elem.nearest(pcoord).tolist()
+        except IndexError:
+            # Otherwise, this is just a single coordinate
+            pcoord = Point(coordinates[0], coordinates[1])
+            # Find node indices
+            idx = self.ndtree_elem.nearest(pcoord)
 
         return idx
 

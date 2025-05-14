@@ -1252,7 +1252,7 @@ class Fluvial():
             len(temps),2,len(self.simulation.inflow_settings))
 
         coords = [[i['lon'], i['lat']] for i in self.simulation.inflow_settings]
-        ele = nearest_elem(coords)
+        ele = self.simulation.nearest_elem(coords)
 
         xrds = xr.Dataset(
             coords = {
@@ -1264,7 +1264,7 @@ class Fluvial():
                 'msource' : (['time_msource','ntracers','nsources'], msource),
                 'time_step_msource' : (['one'], np.array([86400.])),
                 'time_step_vsource' : (['one'], np.array([86400.])),
-                'time_step_vsink' : (['one'], np.array([86400.]))
+                'time_step_vsink' : (['one'], np.array([86400.])) # Do we need this?
             }
         )
         xrds['time_vsource'].attrs = {
