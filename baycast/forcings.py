@@ -1241,6 +1241,82 @@ class Fluvial():
         return 'inflows'
 
     def generate(self):
+        """
+        
+        """
+        flows = self.build_forecast(self.build_hindcast('flow'))
+        temps = self.build_forecast(self.build_hindcast('temp'))
+
+        # Reshape temps to add salinity=0 everywhere
+        msource = np.c_[temps.to_numpy(), np.zeros(temps.shape)].reshape(
+            len(temps),2,len(self.simulation.inflow_settings))
+
+        coords = [[i['lon'], i['lat']] for i in self.simulation.inflow_settings]
+        ele = nearest_elem(coords)
+
+        xrds = xr.Dataset(
+            coords = {
+                'time_vsource' : (['time_vsource'], np.arange(len(flows))),
+                'time_msource' : (['time_msource'], np.arange(len(flows)))},
+            data_vars = {
+                'source_elem' : (['nsources'], np.array(ele, dtype=int)+1),
+                'vsource' : (['time_vsource','nsources'], flows.to_numpy()),
+                'msource' : (['time_msource','ntracers','nsources'], msource),
+                'time_step_msource' : (['one'], np.array([86400.])),
+                'time_step_vsource' : (['one'], np.array([86400.])),
+                'time_step_vsink' : (['one'], np.array([86400.]))
+            }
+        )
+        xrds['time_vsource'].attrs = {
+            'standard_name': 'time',
+            'long_name': 'time',
+            'units': 'days since {t}'.format(t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ')),
+            'coverage_content_type': 'coordinate',
+            'calendar': 'standard',
+            'axis': 'T'
+        }
+        xrds['time_msource'].attrs = xrds['time_vsource'].attrs
+        xrds['source_elem'].attrs = {
+            'long_name': 'source element index',
+            'units': 'index_start_1'
+        }
+        xrds['vsource'].attrs = {
+            'standard_name': 'water_volume_transport_in_river_channel',
+            'long_name': 'source discharge',
+            'units': 'm^3/s',
+            'coverage_content_type': 'physicalMeasurement',
+            'coordinates': 'time source_elem',
+            'type' : 'data'
+        }
+        xrds['msource'].attrs = {
+            'standard_name': 'water_temperature and water_salinity',
+            'long_name': 'source temperature and salinity',
+            'units': 'degree_C and 1',
+            'coverage_content_type': 'physicalMeasurement',
+            'coordinates': 'time source_elem',
+            'type' : 'data'
+        }
+        xrds['time_step_vsource'].attrs = {'long_name': 'time step in seconds'}
+        xrds['time_step_msource'].attrs = {'long_name': 'time step in seconds'}
+        xrds.attrs = {
+            'file_format' : 'NETCDF4',
+            'dimname' : list(xrds.dims)+['nsinks','time_vsink'],
+            'dims' : [xrds.dims[d] for d in xrds.dims]+[0,0],
+            'vars' : list(xrds.data_vars),
+            'title': 'SCHISM boundary condition file',
+            'intitution': 'Texas Water Development Board',
+            'source': 'USGS, NOAA, IBWC',
+            'creator_name': 'Kyle Wright',
+            'creator_email': 'Kyle.Wright at twdb.texas.gov',
+            'Conventions': 'CF-1.10, ACDD-1.3',
+            'summary': 'Inflow file for forcing TWDB SCHISM model',
+            'history': 'Data pre-processed to continuous timeseries',
+            'references': 'https://schism-dev.github.io/schism/master/index.html',
+            'keywords': 'SCHISM, hydrodynamic model, coastal, estuary, Texas',
+            'license': 'Freely Distributed'
+        }
+        # Save to disk in relevant folder
+        xrds.to_netcdf(os.path.join(self.simulation._simdir,'source.nc'))
         return
 
     def sort_gage_IDs(self, key='gage_IDs'):
@@ -1301,7 +1377,7 @@ class Fluvial():
 
         dfs = []
         # Use glob to find all files with 'flow' in the filename
-        files = glob.glob(os.path.join(sim._parentdir,'data','OBS','*%s*.csv' % keyword))
+        files = glob.glob(os.path.join(self.simulation._parentdir,'data','OBS','*%s*.csv' % keyword))
         for file_path in files:
             dfs.append(pd.read_csv(file_path, index_col='datetime',
                        parse_dates=True, infer_datetime_format=True))
@@ -1312,10 +1388,11 @@ class Fluvial():
         df = df.interpolate(method='linear', limit=7).ffill().bfill() # newer pandas allows limit_area='outside' for ffill/bfill, add asap
         
         # Initialize a new container for the inflows matching the simulation window
-        data = baycast.DataSource._initialize_datetime_df(sim.time_start, sim.time_end, freq='1D').tz_localize(None)
+        data = DataSource._initialize_datetime_df(
+            self.simulation.time_start, self.simulation.time_end, freq='1D').tz_localize(None)
 
         # Loop through inflows
-        for inflow in sim.inflow_settings:
+        for inflow in self.simulation.inflow_settings:
             data[inflow['name']] = np.nan # Initialize inflow column to NaN
             factor = inflow['ratio'] # only used for keyword=='flow'
 
@@ -1333,7 +1410,8 @@ class Fluvial():
                         data[inflow['name']] += df[gage_col]
                 else:
                     # For multiple options, initialize a new container for just that river
-                    multiflow = baycast.DataSource._initialize_datetime_df(sim.time_start, sim.time_end, freq='1D').tz_localize(None)
+                    multiflow = DataSource._initialize_datetime_df(
+                        self.simulation.time_start, self.simulation.time_end, freq='1D').tz_localize(None)
                     multiflow[inflow['name']] = np.nan
                     gage_options = gage_ID.split('|') # Find all gage options
                     for gage_option in gage_options:
@@ -1354,6 +1432,13 @@ class Fluvial():
                 data[inflow['name']] *= factor
         
         return data
+
+    def build_forecast(self, data):
+        """
+        Adds forecast portion of the timeseries to each inflow.
+        At the moment, just carry present day forward for all data. Update with better approach later.
+        """
+        return data.ffill()
 
 class Hotstart():
     """
