@@ -175,3 +175,4 @@ OAuth2.json
 *.zip
 *.nc
 outputs/*.npz
+data/OBS/*.csv
