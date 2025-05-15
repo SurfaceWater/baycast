@@ -1256,9 +1256,9 @@ class _NARR(DataSource):
                 try:
                     # Download file from THREDDS
                     filename_var = filename_raw.format(var=var,
-                        first=date_range[0].strftime('%Y%m%d'),
-                        last=date_range[0].strftime('%Y%m%d'))
-                    url = self._url_constructor(var_names[var], date_range)
+                        first=date_range[0][:10].replace('-',''),
+                        last=date_range[1][:10].replace('-',''))
+                    url = self._url_constructor(self.var_names[var], date_range)
                     urllib.request.urlretrieve(url, filename_var)
                 except:
                     print('NARR download failed for variable %s and date range %s' % (var, date_range))
