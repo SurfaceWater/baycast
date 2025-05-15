@@ -9,13 +9,12 @@ import os
 _simdir = 'run270b'
 _parentdir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 verbose = False
-SED = False
 
 #----------------------------------------
 # Timekeeping
 #----------------------------------------
 # Can either specify BOTH hindcast and forecast length OR BOTH start time and duration
-hindcast_length = '30 days' # Simulation hindcast days (str) e.g. '30 days' (past 30 days), or None
+hindcast_length = '7 days' # Simulation hindcast days (str) e.g. '7 days' (past 7 days), or None
 forecast_length = '5 days' # Simulation forecast days (str) e.g. '5 days' (today + next 4 days), or None
 time_start = None # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
 time_end = None # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
