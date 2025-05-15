@@ -19,7 +19,7 @@
 ! Feel free to email kai.li.jx#gmail.com for advice, issues and criticism.
 !
 
-integer,parameter :: ncnst=200
+integer,parameter :: ncnst=37
 character :: cname(ncnst)*8, tmp, arg*20
 common /cnsnam/ cname
 real :: nodfac,month
@@ -63,8 +63,15 @@ call gterms(yr,dayj,bhr,dayj,hrm)
 if (lselfe) then
   call selecttides(numcon,ncon)
 else
-  numcon=37
-  ncon(1:numcon)=(/(i,i=1,numcon)/)
+  numcon=8
+  ncon(1)=4
+  ncon(2)=6
+  ncon(3)=30
+  ncon(4)=26
+  ncon(5)=3
+  ncon(6)=1
+  ncon(7)=2
+  ncon(8)=35
 endif
 write(11,*) 'const   node     eq arg (ref gm)'
 write(11,1300)
