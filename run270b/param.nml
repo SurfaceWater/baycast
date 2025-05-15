@@ -17,7 +17,7 @@
   ibc = 0 !Baroclinic option
   ibtp = 1 
 
-  rnday = 729 !total run time in days
+  rnday = 12 !total run time in days
   dt = 150. !Time step in sec
 
 ! Grid for WWM (USE_WWM)
@@ -83,9 +83,9 @@
   loadtide_coef = 0.1 !only used if iloadtide=2,3 (for '3', the default should be 0.12)
 
 ! Starting time
-  start_year = 2018 !int
-  start_month = 1 !int
-  start_day = 1 !int
+  start_year = 2025 !int
+  start_month = 5 !int
+  start_day = 8 !int
   start_hour = 0 !double
   utc_start = 0 !double
 

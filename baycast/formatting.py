@@ -25,15 +25,14 @@ class IO_GEOM():
         **Inputs**
             None yet
         """
-        self._simdir = config._simdir
+        self.refresh_param() # Generate a new parameter file
+        self.insert_dates() # ...and add the date information
+        # self._prep_validdir() # prep validation directory
+        self.read_gr3() # Load horizontal mesh, coordinates needed for data download
+        self.read_vgrid() # Load vertical mesh, needed for BC interpolation
+        z = self.compute_zcor() # Compute vertical coordinates
 
     # Input File Manipulation
-    def copy_inputs(self):
-        """Generate blank new input file from input_template"""
-        # Copy files from model version into a new model folder
-        #shutil.copy(self.input_template, self.input_file)
-        return
-
     def substitute_text(self, path, search_text, replace_text):
         """
         Load file at path, replace search_text (str) with replace_text (str).
@@ -55,6 +54,28 @@ class IO_GEOM():
         with open(path, 'w') as file:
             # Writing the replaced data in our text file
             file.write(data)
+        return
+
+    def refresh_param(self):
+        """Generate new parameter file from param_template"""
+        # Initialize and refresh input file
+        self.param_file = os.path.join(self._simdir,'param.nml')
+        shutil.copy(self.param_file.replace('.nml','_template.nml'), self.param_file)
+        return
+
+    def insert_dates(self):
+        """
+        Function inserts simulation date information into input file.
+        Updates flags __STARTYEAR__, __STARTMONTH__, __STARTDAY__, __RNDAY__
+        """
+        self.substitute_text(self.param_file, '__STARTYEAR__',
+            self.time_start.strftime('%Y'))
+        self.substitute_text(self.param_file, '__STARTMONTH__',
+            self.time_start.strftime('%m').lstrip('0'))
+        self.substitute_text(self.param_file, '__STARTDAY__',
+            self.time_start.strftime('%d').lstrip('0'))
+        self.substitute_text(self.param_file, '__RNDAY__',
+            str(self.duration.days))
         return
 
     # Geometry
@@ -122,8 +143,8 @@ class IO_GEOM():
         fp4 = (self.i34==4)
         self.trimesh = np.r_[self.mesh[:,:3],np.c_[self.mesh[fp4,0],self.mesh[fp4,2:]]]
 
-        # Compute number of sides (?)
-        # self.compute_side()
+        # Compute number of sides
+        self.compute_side()
         
         # Stop reading file if there is nothing beyond the mesh
         if len(lines) < (4+self.nn+self.ne):
@@ -217,7 +238,6 @@ class IO_GEOM():
         self.sigma = np.array([i.split()[1:] for i in lines[1:]]).T.astype('float')
         # Set fill values to -1
         self.sigma[self.sigma<-1] = -1
-
         return
 
     def compute_zcor(self, wse=0):

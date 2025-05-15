@@ -52,23 +52,20 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.verbose = config.verbose
         self._parentdir = config._parentdir
         self._simdir = config._simdir
-        self.SED = config.SED
         self.use_hotbase = config.use_hotbase
         
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
             setattr(self,attr,value)
 
+        self._check_dates() # Make sense of the date information
+
         # Initialize abstract subclasses
         # super().__init__() # Doesn't work for multiple inheritance
         IO_GEOM.__init__(self)
         Visualization.__init__(self)
         Validation.__init__(self)
-        
-        self._check_dates() # Make sense of the date information
-        # self._prep_validdir() # prep validation directory
-        self.read_gr3() # Load mesh, coordinates needed for data download
-        
+
         # Initialize forcings
         self.tides = forcings.Tides(self)
         self.ocean = forcings.Ocean(self)
