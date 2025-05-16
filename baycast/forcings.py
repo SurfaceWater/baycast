@@ -48,8 +48,8 @@ class Tides():
         """
         ibnds = [1,] # Order of open boundaries (starts from 1)
         flags = [[5,5,4,4],] # SCHISM bnd flags for each boundary
-        if self.simulation.SED:
-            flags = [[5,5,4,4,3],] # Add bnd flag if SED is active
+        # if self.simulation.SED:
+            # flags = [[5,5,4,4,3],] # Add bnd flag if SED is active
         Z0 = 0.0 # Add Z0 constant if Z0!=0.0
 
         # read bndinfo, amp, freq, nodal factor and tear
@@ -398,27 +398,30 @@ class Ocean():
                         ts_interp[vars_s[sk]].append(bc_t)
                 except:
                     # Time must not be available in HYCOM results
+                    print('Time %s not found in HYCOM files, will try interpolating' % target_time)
                     pass
 
             # Convert all variables to arrays
             for v in ts_interp.keys():
                 ts_interp[v]=np.array(ts_interp[v])
 
-            # Interp in time if any data was missing
-            if len(ts_interp['time'])!=len(dti):
-                for var_s in vars_s:
-                    ts_interp[var_s] = scipy.interpolate.interp1d(
-                        hycom_times[ts_interp['time']],
-                        ts_interp[var_s], axis=0)(dti.index)
-
-            # TO-DO: Low pass filter the data
-            # svi = pylib.lpfilt(svi,dt,0.5)
-
             # Convert times to epoch
             ts_interp['time'] = DataSource._to_float(
                 hycom_times[ts_interp['time']], dti.index[0])
-            # Reshape the data
+
+            # Interp in time if any data was missing
+            if len(ts_interp['time'])!=len(dti):
+                eval_time = DataSource._to_float(dti.index,dti.index[0])
+                for v in vars_s:
+                    ts_interp[v] = scipy.interpolate.interp1d(
+                        ts_interp['time'], ts_interp[v], axis=0)(eval_time)
+                ts_interp['time'] = eval_time
+
             for v in vars_s:
+                # Low-pass filter the data
+                ts_interp[v] = self._lpfilt(ts_interp[v],
+                    (dti.index[1]-dti.index[0]).seconds/86400)
+                # Reshape the data
                 if (v!='elev') and ('_nu' not in filename):
                     ts_interp[v]=ts_interp[v].reshape([
                         len(dti),int(self.simulation.nobn),int(self.simulation.nvrt)])
@@ -634,6 +637,49 @@ class Ocean():
         vi=v1*(1-ratz)+v2*ratz
         return vi
 
+    def _lpfilt(self,data,delta_t,cutoff_f=0.5):
+        """
+        low pass filter for 1D (data[time]) or nD (data[time,...]) array along the first dimension
+        Function copied directly from pylib package.
+        Note: there is no phase shift for this LP-filter
+        
+        **Inputs**
+            data (np.ndarray) : The timeseries data to be filtered
+            delta_t (float) : The temporal frequency of the input data in days
+                (e.g. 3-hourly is 0.125, daily is 1)
+            cutoff_f (float) : Cutoff frequency for the filter
+        **Outputs**
+            Filtered timeseries data in a numpy ndarray
+        """
+        from scipy.fftpack import fft, ifft
+
+        ds=data.shape
+        #fft original data
+        mdata=data.mean(axis=0)[None,...]
+        #print(data.shape,mdata.shape)
+        data-=mdata
+        fdata=fft(data,axis=0)
+
+        #design filter
+        N=ds[0];
+        filt=np.ones(N)
+        k=int(np.floor(cutoff_f*N*delta_t))
+        filt[k]=0.715
+        filt[k+1]=0.24
+        filt[k+2]=0.024
+        filt[k+3:N-(k+4)]=0.0
+        filt[N-(k+4)]=0.024
+        filt[N-(k+3)]=0.24
+        filt[N-(k+2)]=0.715
+
+        #expand dimension of filt
+        filt=(np.ones([*np.ones(data.ndim).astype('int')])*filt).T
+        #remove high freqs
+        fdata *= filt
+        #lp results
+        lfdata=np.real(ifft(fdata,axis=0))+mdata
+        return lfdata
+
 class Meteorology():
     """
     Class for adding meteorology to a SCHISM model
@@ -683,7 +729,7 @@ class Meteorology():
         Batch function for finding downloaded GFS data and reformatting it to SCHISM expectations
         """
         # TO-DO: Determine best available GFS file in folder
-        filename_raw = glob.glob(os.path.join(self.simulation._parentdir,'data','GFS','GFS_met*.nc'))[0]
+        filename_raw = glob.glob(os.path.join(self.simulation._parentdir,'data','GFS','GFS_met*.nc'))[-1]
         
         # Open file and reformat variables
         met = xr.open_dataset(filename_raw)

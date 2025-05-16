@@ -160,7 +160,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         return
 
     # Lumped Operations
-    def get_forcings(self, overwrite=False):
+    def get_forcings(self, overwrite=True):
         """
         Bulk download all relevant forcings at default locations.
         
@@ -169,10 +169,12 @@ class Simulation(IO_GEOM, Visualization, Validation):
         **Outputs**
             Saves all forcings files to disk in relevant data folder.
         """
+        # Download ocean boundary inputs
         try:
             HYCOM.get_dataset('ocean', self, overwrite=overwrite)
         except:
             print('HYCOM download failed')
+        # Download meteorological inputs
         if (self.simulation_mode=='forecast') or ((self.time_now-self.time_end).days<=31):
             try:
                 GFS.get_dataset('meteorology', self, overwrite=overwrite)
@@ -183,7 +185,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
                 NARR.get_dataset('meteorology', self, overwrite=overwrite)
             except:
                 print('NARR download failed')
-        
+        # Download observational inputs
         _,u,i = self.fluvial.sort_gage_IDs('gage_IDs')
         USGS.get_dataset('streamflow', self, IDs=u, overwrite=overwrite)
         IBWC.get_dataset('streamflow', self, IDs=i, overwrite=overwrite)
