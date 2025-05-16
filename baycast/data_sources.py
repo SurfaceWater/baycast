@@ -290,8 +290,8 @@ class _NOAA(DataSource):
 
         # Loop through NOAA station IDs
         for n, ID in enumerate(IDs):
-            station = nc.Station(ID) # Connect to station
             try:
+                station = nc.Station(ID) # Connect to station
                 # Request tide predictions
                 station_tidepred = station.get_data(
                     begin_date=begin_date.strftime('%Y%m%d %H:%M'),
@@ -302,6 +302,8 @@ class _NOAA(DataSource):
                     units=config.units,
                     time_zone="gmt")
             except:
+                if self.simulation.verbose:
+                    print('Failed to connect to station %s; skipping' % ID)
                 continue
 
             # Often returns duplicate dates for some reason, filter those out:
@@ -365,8 +367,8 @@ class _NOAA(DataSource):
 
         # Loop through NOAA station IDs
         for n, ID in enumerate(IDs):
-            station = nc.Station(ID) # Connect to station
             try:
+                station = nc.Station(ID) # Connect to station
                 # Request wind observations
                 station_winds = station.get_data(
                     begin_date=begin_date.strftime('%Y%m%d %H:%M'),
@@ -376,6 +378,8 @@ class _NOAA(DataSource):
                     units=config.units,
                     time_zone="gmt")
             except:
+                if self.simulation.verbose:
+                    print('Failed to connect to station %s; skipping' % ID)
                 continue
 
             # Get rid of columns that aren't speed/dir, add station ID to column names
@@ -562,8 +566,8 @@ class _NOAA(DataSource):
 
         # Loop through NOAA station IDs
         for n, ID in enumerate(IDs):
-            station = nc.Station(ID) # Connect to station
             try:
+                station = nc.Station(ID) # Connect to station
                 # Request tide predictions
                 station_temp = station.get_data(
                     begin_date=begin_date.strftime('%Y%m%d %H:%M'),
@@ -573,6 +577,8 @@ class _NOAA(DataSource):
                     units=config.units,
                     time_zone="gmt")
             except:
+                if self.simulation.verbose:
+                    print('Failed to connect to station %s; skipping' % ID)
                 continue
 
             # Get rid of columns that aren't "value" (v), rename column to station ID
@@ -1371,8 +1377,11 @@ class _HYCOM(DataSource):
         
         for day in days.index:
             for var in self.var_names:
-                # Download file from THREDDS
+                # Filename for new file
                 filename_var = filename_raw.format(var=var, date=day.strftime('%Y%m%d'))
+                if os.path.exists(filename_var) and ((self.simulation.time_now-day).days>1):
+                    continue # If we already have it, skip download
+                # Otherwise, download file from THREDDS
                 url = self._url_constructor(var, day)
                 try:
                     urllib.request.urlretrieve(url, filename_var)
