@@ -1034,8 +1034,7 @@ class _IBWC(DataSource):
             
             # Reformat the file a bit
             gage_flow = gage_flow.iloc[:-1] # Delete disclaimer in last row
-            gage_flow.index = pd.to_datetime(
-                gage_flow[gage_flow.keys()[0]], format='%Y%m%d %H:%M:%S')
+            gage_flow.index = pd.to_datetime(gage_flow[gage_flow.keys()[0]])
             gage_flow = gage_flow[[gage_flow.keys()[-1]]]
             gage_flow = gage_flow.rename(columns={gage_flow.keys()[0]: ID+'R'})
             # Filter out obvious instrument errors
