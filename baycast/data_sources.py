@@ -930,7 +930,8 @@ class _USGS(DataSource):
                                     start=begin_date.strftime('%Y-%m-%d'),
                                     end=end)
             # Keep just the first column returned, there may be multiple sensors
-            tdata = tdata[[tdata.keys()[0]]].tz_localize(None)
+            datakey = [k for k in tdata.keys() if k!='site_no' and '_cd' not in k][0]
+            tdata = tdata[[datakey]].tz_localize(None)
             tdata.columns = [ID] # Change column name
             # Resample to daily average
             temps = temps.join(tdata.resample('D').mean())
