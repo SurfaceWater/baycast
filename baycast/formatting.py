@@ -3,6 +3,7 @@
 Script houses the base FixedWidth class for txblend formatting
 """
 import os
+import glob
 import numpy as np
 import xarray as xr
 import shutil
@@ -25,16 +26,16 @@ class IO_GEOM():
         **Inputs**
             None yet
         """
-        self._simdir = config._simdir
+        self._refresh_param() # Generate a new parameter file
+        self._insert_dates() # ...and add the date information
+        self._prep_datadir() # Clean out old files in the data directory
+        # self._prep_validdir() # prep validation directory
+        self.read_gr3() # Load horizontal mesh, coordinates needed for data download
+        self.read_vgrid() # Load vertical mesh, needed for BC interpolation
+        z = self.compute_zcor() # Compute vertical coordinates
 
     # Input File Manipulation
-    def copy_inputs(self):
-        """Generate blank new input file from input_template"""
-        # Copy files from model version into a new model folder
-        #shutil.copy(self.input_template, self.input_file)
-        return
-
-    def substitute_text(self, path, search_text, replace_text):
+    def _substitute_text(self, path, search_text, replace_text):
         """
         Load file at path, replace search_text (str) with replace_text (str).
         
@@ -57,8 +58,51 @@ class IO_GEOM():
             file.write(data)
         return
 
+    def _refresh_param(self):
+        """
+        Generate new parameter file from param_template
+        """
+        # Initialize and refresh input file
+        self.param_file = os.path.join(self._simdir,'param.nml')
+        shutil.copy2(self.param_file.replace('.nml','_template.nml'), self.param_file)
+        return
+
+    def _insert_dates(self):
+        """
+        Function inserts simulation date information into input file.
+        Updates flags __STARTYEAR__, __STARTMONTH__, __STARTDAY__, __RNDAY__
+        """
+        # Find each string and replace it with simulation date
+        self._substitute_text(self.param_file, '__STARTYEAR__',
+            self.time_start.strftime('%Y'))
+        self._substitute_text(self.param_file, '__STARTMONTH__',
+            self.time_start.strftime('%m').lstrip('0'))
+        self._substitute_text(self.param_file, '__STARTDAY__',
+            self.time_start.strftime('%d').lstrip('0'))
+        self._substitute_text(self.param_file, '__RNDAY__',
+            str(self.duration.days))
+        return
+
+    def _prep_datadir(self):
+        """
+        Initialization function to begin the model run with a fresh data directory
+        """
+        forcing_files = []
+        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','OBS','*.csv')))
+        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','GFS','*.nc')))
+        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','NARR','*.nc')))
+        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','HYCOM','*.nc')))
+        
+        # Find each file and try removing it
+        for f in forcing_files:
+            try:
+                os.remove(f)
+            except:
+                pass
+        return
+
     # Geometry
-    def read_gr3(self,variable='bathy'):
+    def read_gr3(self, variable='bathy'):
         """
         Function for reading in horizontal grid from a .gr3 file. Should work for
         any .gr3, but optimized for hgrid.gr3. 
@@ -122,8 +166,8 @@ class IO_GEOM():
         fp4 = (self.i34==4)
         self.trimesh = np.r_[self.mesh[:,:3],np.c_[self.mesh[fp4,0],self.mesh[fp4,2:]]]
 
-        # Compute number of sides (?)
-        # self.compute_side()
+        # Compute number of sides
+        self.compute_side()
         
         # Stop reading file if there is nothing beyond the mesh
         if len(lines) < (4+self.nn+self.ne):
@@ -217,7 +261,6 @@ class IO_GEOM():
         self.sigma = np.array([i.split()[1:] for i in lines[1:]]).T.astype('float')
         # Set fill values to -1
         self.sigma[self.sigma<-1] = -1
-
         return
 
     def compute_zcor(self, wse=0):
@@ -338,8 +381,13 @@ class IO_GEOM():
 
     def get_bbox(self, buffer=0):
         """
-        Helper function returns the model bounding box, in the format
-        [left, right, bottom, top]
+        Helper function returns the model bounding box.
+        
+        **Inputs**
+            buffer (float) : Optional buffer distance (in degrees) with which
+                to expand the bounding box in all directions
+        **Outputs**
+            Bounding box in the order (left, right, bottom, top), in degrees
         """
         # Determine bounding box including buffer
         left = min(self.x)-buffer
@@ -534,7 +582,7 @@ class IO_GEOM():
 
         # Make sure node locations exist
         if getattr(self,'x',None) is None:
-            self.load_nodes()
+            self.read_gr3()
         
         # Generate STRtree for querying points (if it doesn't already exist)
         if getattr(self,'ndtree',None) is None:
@@ -551,6 +599,49 @@ class IO_GEOM():
             pcoord = Point(coordinates[0], coordinates[1])
             # Find node indices
             idx = self.ndtree.nearest(pcoord)
+
+        return idx
+
+    def nearest_elem(self, coordinates):
+        """
+        Function returns the element ID nearest to the query coordinates.
+        NOTE that element ID is returned in PYTHON INDEX, i.e. starting from 0!
+        
+        **Inputs**
+            coordinates (list or tuple) : Coordinates at which to find nearest
+                elements; accepts single (x,y) or many [(x1,y1),(x2,y2)]
+        **Outputs**
+            idx (list or int) : Element indices (in Python convention!) nearest
+                to input coordinates; returns list if multiple coordinates are
+                provided, returns int if only one is provided.
+            Also saves the mesh STRtree to 'ndtree_elem' attribute to speed up new queries
+        """
+        import shapely
+        from shapely.geometry import Point
+
+        # Make sure node locations exist
+        if getattr(self,'x',None) is None:
+            self.read_gr3()
+        
+        # Find centroid x,y of elements
+        elem_x = self.interp_node_to_elem(self.x)
+        elem_y = self.interp_node_to_elem(self.y)
+        
+        # Generate STRtree for querying points (if it doesn't already exist)
+        if getattr(self,'ndtree_elem',None) is None:
+            self.ndtree_elem = shapely.STRtree([Point(x, elem_y[n]) for n, x in enumerate(elem_x)])
+
+        # Convert coordinates to shapely 'Point' objects
+        try:
+            # This will work if more than one coordinate is provided
+            pcoord = [Point(c[0], c[1]) for c in coordinates]
+            # Find node indices
+            idx = self.ndtree_elem.nearest(pcoord).tolist()
+        except IndexError:
+            # Otherwise, this is just a single coordinate
+            pcoord = Point(coordinates[0], coordinates[1])
+            # Find node indices
+            idx = self.ndtree_elem.nearest(pcoord)
 
         return idx
 

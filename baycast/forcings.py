@@ -7,9 +7,9 @@ import os
 import numpy as np
 import pandas as pd
 import xarray as xr
-# import datetime as dt
 import scipy
-# import glob
+import glob
+import shutil
 from . import config
 from .data_sources import DataSource, GFS, NARR
 
@@ -48,8 +48,8 @@ class Tides():
         """
         ibnds = [1,] # Order of open boundaries (starts from 1)
         flags = [[5,5,4,4],] # SCHISM bnd flags for each boundary
-        if self.simulation.SED:
-            flags = [[5,5,4,4,3],] # Add bnd flag if SED is active
+        # if self.simulation.SED:
+            # flags = [[5,5,4,4,3],] # Add bnd flag if SED is active
         Z0 = 0.0 # Add Z0 constant if Z0!=0.0
 
         # read bndinfo, amp, freq, nodal factor and tear
@@ -304,9 +304,10 @@ class Ocean():
             expected by SCHISM.
         """
         # Variables for each file
-        filenames = ['elev2D.th.nc','TEM_3D.th.nc','SAL_3D.th.nc','uv3D.th.nc']
-        vars_hycom = ['surf_el','water_temp','salinity',['water_u','water_v']] # variable names in hycom
-        vars_schism = ['elev','temp','salt',['u','v']] # variable names in schism
+        filenames = ['elev2D.th.nc','TEM_3D.th.nc','SAL_3D.th.nc','uv3D.th.nc','TEM_nu.nc','SAL_nu.nc']
+        nudging_filenames = [None,None,None,None,'TEM_nudge','SAL_nudge']
+        vars_hycom = ['surf_el','water_temp','salinity',['water_u','water_v'],'water_temp','salinity'] # variable names in hycom
+        vars_schism = ['elev','temp','salt',['u','v'],'temp','salt'] # variable names in schism
 
         hdir = os.path.join(self.simulation._parentdir,'data','HYCOM')
         hycom_files = [os.path.join(hdir,f) for f in os.listdir(hdir)]
@@ -324,26 +325,40 @@ class Ocean():
         # Filter any bad data
         ds = self.clip_hycom_extremes(ds)
 
-        # Get SCHISM boundary node xyz
-        # 2D grid for wse
-        lxi0 = self.simulation.x[self.simulation.iobn[0]] % 360
-        lyi0 = self.simulation.y[self.simulation.iobn[0]]
-        # 3D grid for everything else
-        lxi = np.tile(lxi0,[self.simulation.nvrt,1]).T.ravel()
-        lyi = np.tile(lyi0,[self.simulation.nvrt,1]).T.ravel()
-        lzi = abs(self.simulation.compute_zcor()[self.simulation.iobn[0]].ravel()) # Positive convention
-
         # Get HYCOM node xyz
         sx = np.array(ds['lon'][:]) % 360 # hycom lon
         sy = np.array(ds['lat'][:]) # hycom lat
         sz = np.array(ds['depth'][:]) # hycom depth
-        lzi[lzi>=sz.max()] = sz.max()-1e-6 # adjust model z-coord to not exceed hycom depth
-
-        # Target times
-        dti = DataSource._initialize_datetime_df(begin_date, end_date, "3H")
 
         # for each filename
         for fn,filename in enumerate(filenames):
+            # Determine whether this is a boundary or nudging file
+            if '_nu' not in filename:
+                # Boundary th.nc file
+                dti = DataSource._initialize_datetime_df(begin_date, end_date, "3H")
+                # Get SCHISM boundary node xyz
+                # 2D grid for wse
+                lxi0 = self.simulation.x[self.simulation.iobn[0]] % 360
+                lyi0 = self.simulation.y[self.simulation.iobn[0]]
+                # 3D grid for everything else
+                lxi = np.tile(lxi0,[self.simulation.nvrt,1]).T.ravel()
+                lyi = np.tile(lyi0,[self.simulation.nvrt,1]).T.ravel()
+                lzi = abs(self.simulation.compute_zcor()[self.simulation.iobn[0]].ravel())
+            else:
+                # Nudging nu.nc file
+                dti = DataSource._initialize_datetime_df(begin_date, end_date, "1D")
+                self.simulation.read_gr3(nudging_filenames[fn])
+                bind = np.unique(self.simulation.mesh[
+                    self.simulation.interp_node_to_elem(self.simulation.TEM_nudge)!=0,:])
+                bind = bind[bind>=0] # any node with nudging coeff > 0
+                # Get SCHISM nudging-zone node xyz
+                lxi0 = self.simulation.x[bind] % 360
+                lyi0 = self.simulation.y[bind]
+                lxi = np.tile(lxi0,[self.simulation.nvrt,1]).T.ravel()
+                lyi = np.tile(lyi0,[self.simulation.nvrt,1]).T.ravel()
+                lzi = abs(self.simulation.compute_zcor()[bind].ravel())
+            lzi[lzi>=sz.max()] = sz.max()-1e-6 # adjust model z-coord to not exceed hycom depth
+            
             # Variables which go in that file
             vars_h = vars_hycom[fn]
             vars_s = vars_schism[fn]
@@ -352,7 +367,8 @@ class Ocean():
                 vars_s = [vars_s]
             # Initialize for storage
             ts_interp = {'time':[]}
-            [exec("ts_interp['{}']=[]".format(i)) for i in vars_s]
+            for v in vars_s:
+                ts_interp[v] = []
             # Get the name of the time variable, which can vary
             time_name = ds[vars_h[0]].dims[0]
             # Get datetimes for that variable in UTC
@@ -377,32 +393,41 @@ class Ocean():
                             # If 3D, include z
                             bc_t = self.interp_between_grids(
                                 cv,sx,lxi,sy,lyi,sz,lzi,True)
+                            # Note that lzi variable is different for nu and th files
                         # Save interpolated layer
                         ts_interp[vars_s[sk]].append(bc_t)
                 except:
                     # Time must not be available in HYCOM results
+                    print('Time %s not found in HYCOM files, will try interpolating' % target_time)
                     pass
 
             # Convert all variables to arrays
-            [exec("ts_interp['{}']=np.array(ts_interp['{}'])".format(
-                i,i)) for i in ts_interp.keys()]
+            for v in ts_interp.keys():
+                ts_interp[v]=np.array(ts_interp[v])
+
+            # Convert times to epoch
+            ts_interp['time'] = DataSource._to_float(
+                hycom_times[ts_interp['time']], dti.index[0])
 
             # Interp in time if any data was missing
             if len(ts_interp['time'])!=len(dti):
-                for var_s in vars_s:
-                    ts_interp[var_s] = scipy.interpolate.interp1d(
-                        hycom_times[ts_interp['time']],
-                        ts_interp[var_s], axis=0)(dti.index)
+                eval_time = DataSource._to_float(dti.index,dti.index[0])
+                for v in vars_s:
+                    ts_interp[v] = scipy.interpolate.interp1d(
+                        ts_interp['time'], ts_interp[v], axis=0)(eval_time)
+                ts_interp['time'] = eval_time
 
-            # TO-DO: Low pass filter the data
-            # svi = pylib.lpfilt(svi,dt,0.5)
-
-            # Convert times to seconds
-            ts_interp['time'] = DataSource._to_float(
-                hycom_times[ts_interp['time']], dti.index[0])
-            # Reshape the data
-            [exec("ts_interp['{}']=ts_interp['{}'].reshape([{},{},{}])".format(
-                i,i,len(dti),self.simulation.nobn,self.simulation.nvrt)) for i in vars_s if i!='elev']
+            for v in vars_s:
+                # Low-pass filter the data
+                ts_interp[v] = self._lpfilt(ts_interp[v],
+                    (dti.index[1]-dti.index[0]).seconds/86400)
+                # Reshape the data
+                if (v!='elev') and ('_nu' not in filename):
+                    ts_interp[v]=ts_interp[v].reshape([
+                        len(dti),int(self.simulation.nobn),int(self.simulation.nvrt)])
+                elif '_nu' in filename:
+                    ts_interp[v]=ts_interp[v].reshape([
+                        len(dti),len(bind),int(self.simulation.nvrt)])
 
             # Package dataset into appropriate shapes for NetCDF
             if 'elev' in filename:
@@ -412,23 +437,47 @@ class Ocean():
             else:
                 time_series = ts_interp[vars_s[0]][...,None]
 
-            # Create NetCDF
-            xrds = xr.Dataset(
-                coords = {'time' : (['time'], ts_interp['time'])},
-                data_vars = {
-                    'time_step' : (['one'], np.array([10800.])),
-                    'time_series' : (['time','nOpenBndNodes',
-                                      'nLevels','nComponents'], time_series)
+            # Create NetCDF file according to conventions
+            if '_nu' not in filename:
+                # Boundary th.nc file
+                xrds = xr.Dataset(
+                    coords = {'time' : (['time'], ts_interp['time'])},
+                    data_vars = {
+                        'time_step' : (['one'], np.array([10800.])),
+                        'time_series' : (['time','nOpenBndNodes',
+                                          'nLevels','nComponents'], time_series)
+                    }
+                )
+                xrds['time_series'].attrs = {'variable': filename.split('.')[0]}
+                xrds['time_step'].attrs = {'long_name': 'time step in seconds'}
+                xrds['time'].attrs = {
+                    'standard_name': 'time',
+                    'long_name': 'simulation time in seconds',
+                    'units': 'seconds since {t}'.format(
+                        t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
                 }
-            )
-            xrds['time'].attrs = {
-                'standard_name': 'time',
-                'long_name': 'simulation time in seconds',
-                'units': 'seconds since {t}'.format(
-                    t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
-            }
-            xrds['time_step'].attrs = {'long_name': 'time step in seconds'}
-            xrds['time_series'].attrs = {'variable': filename.split('.')[0]}
+            else:
+                # Nudging nu.nc file
+                xrds = xr.Dataset(
+                    coords = {'time' : (['time'], ts_interp['time']/86400.)},
+                    data_vars = {
+                        'map_to_global_node' : (['node'], bind+1),
+                        'tracer_concentration' : (['time','node',
+                                                   'nLevels','one'], time_series)
+                    }
+                )
+                xrds['tracer_concentration'].attrs = {'variable': filename.split('.')[0]}
+                xrds['map_to_global_node'].attrs = {'long_name': 'map array index to mesh node',
+                                                    'units': 'index_start_1'}
+                # Add metadata
+                xrds['time'].attrs = {
+                    'standard_name': 'time',
+                    'long_name': 'simulation time in days',
+                    'units': 'days since {t}'.format(
+                        t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
+                }
+
+            # Add metadata
             xrds.attrs = {
                 'file_format' : 'NETCDF4',
                 'dimname' : list(xrds.dims),
@@ -588,6 +637,49 @@ class Ocean():
         vi=v1*(1-ratz)+v2*ratz
         return vi
 
+    def _lpfilt(self,data,delta_t,cutoff_f=0.5):
+        """
+        low pass filter for 1D (data[time]) or nD (data[time,...]) array along the first dimension
+        Function copied directly from pylib package.
+        Note: there is no phase shift for this LP-filter
+        
+        **Inputs**
+            data (np.ndarray) : The timeseries data to be filtered
+            delta_t (float) : The temporal frequency of the input data in days
+                (e.g. 3-hourly is 0.125, daily is 1)
+            cutoff_f (float) : Cutoff frequency for the filter
+        **Outputs**
+            Filtered timeseries data in a numpy ndarray
+        """
+        from scipy.fftpack import fft, ifft
+
+        ds=data.shape
+        #fft original data
+        mdata=data.mean(axis=0)[None,...]
+        #print(data.shape,mdata.shape)
+        data-=mdata
+        fdata=fft(data,axis=0)
+
+        #design filter
+        N=ds[0];
+        filt=np.ones(N)
+        k=int(np.floor(cutoff_f*N*delta_t))
+        filt[k]=0.715
+        filt[k+1]=0.24
+        filt[k+2]=0.024
+        filt[k+3:N-(k+4)]=0.0
+        filt[N-(k+4)]=0.024
+        filt[N-(k+3)]=0.24
+        filt[N-(k+2)]=0.715
+
+        #expand dimension of filt
+        filt=(np.ones([*np.ones(data.ndim).astype('int')])*filt).T
+        #remove high freqs
+        fdata *= filt
+        #lp results
+        lfdata=np.real(ifft(fdata,axis=0))+mdata
+        return lfdata
+
 class Meteorology():
     """
     Class for adding meteorology to a SCHISM model
@@ -605,11 +697,40 @@ class Meteorology():
     def __str__(self):
         return 'met'
 
+    def generate(self):
+        """
+        Batch function to generate all meteorology sflux files.
+
+        Inputs:
+            None, but relies on the existence of up-to-date GFS/NARR data in
+            the forcings folder.
+        Outputs:
+            Saves to disk the NetCDF files in the sflux folder in the format
+            expected by SCHISM.
+        """
+        try:
+            self.reformat_narr()
+            files = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','sflux*'))
+            for src in files:
+                shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
+        except:
+            pass
+        try:
+            self.reformat_gfs()
+            files = glob.glob(os.path.join(self.simulation._parentdir,'data','GFS','sflux*'))
+            for src in files:
+                shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
+        except:
+            pass
+        return
+
     def reformat_gfs(self):
         """
-        Function for finding downloaded GFS data and reformatting it to SCHISM expectations
+        Batch function for finding downloaded GFS data and reformatting it to SCHISM expectations
         """
         # TO-DO: Determine best available GFS file in folder
+        filename_raw = glob.glob(os.path.join(self.simulation._parentdir,'data','GFS','GFS_met*.nc'))[-1]
+        
         # Open file and reformat variables
         met = xr.open_dataset(filename_raw)
         met = met.rename({v: k for k, v in GFS.var_names.items()})
@@ -629,7 +750,7 @@ class Meteorology():
         met_rad = self._reformat_rad_gfs(met, lat, lon, base_date)
 
         # Save to data folder
-        basename = 'sflux_{type}_{pri}.01.nc'
+        basename = 'sflux_{type}_{pri}.00.nc'
         filename = os.path.join(self.simulation._parentdir,'data','GFS',basename)
 
         met_air.to_netcdf(filename.format(
@@ -642,12 +763,12 @@ class Meteorology():
 
     def reformat_narr(self):
         """
-        Function for finding downloaded NARR data and reformatting it to SCHISM expectations
+        Batch function for finding downloaded NARR data and reformatting it to SCHISM expectations
         """
         # Reformat files to SCHISM expectations
-        self._reformat_air()
-        self._reformat_prc()
-        self._reformat_rad()
+        self._reformat_air_narr()
+        self._reformat_prc_narr()
+        self._reformat_rad_narr()
         return
 
     def _reformat_air_gfs(self, met, lat, lon, base_date):
@@ -1001,8 +1122,8 @@ class Meteorology():
                 'type' : 'data',
                 'reference_height': '2m'
             })
-            met_air.attrs = met_uwind.attrs
-            met_air.attrs.update({
+            # met_air.attrs = met_uwind.attrs
+            met_air.attrs = {
                 'title': 'NARR Meteorology Input File for TWDB SCHISM',
                 'intitution': 'NOAA PSL',
                 'source': 'NARR',
@@ -1012,7 +1133,7 @@ class Meteorology():
                 'summary': 'Reformatted NARR wind file for SCHISM simulation',
                 'keywords': 'meteorology, winds, model, forecast, humidity, pressure, temperature',
                 'license': 'Freely Distributed'
-            })
+            }
 
             met_air.to_netcdf(filename.format(n=n,pri=config.met_priority_NARR), unlimited_dims='time')
         return
@@ -1080,8 +1201,8 @@ class Meteorology():
                 'coordinates': 'time lat lon',
                 'type' : 'data'
             })
-            met_prc.attrs = met.attrs
-            met_prc.attrs.update({
+            # met_prc.attrs = met.attrs
+            met_prc.attrs = {
                 'title': 'NARR Rainfall Input File for TWDB SCHISM',
                 'intitution': 'NOAA PSL',
                 'source': 'NARR',
@@ -1091,7 +1212,7 @@ class Meteorology():
                 'summary': 'Reformatted NARR rainfall file for SCHISM simulation',
                 'keywords': 'meteorology, winds, model, forecast, precipitation',
                 'license': 'Freely Distributed'
-            })
+            }
 
             met_prc.to_netcdf(filename.format(n=n, pri=config.met_priority_NARR), unlimited_dims='time')
         return
@@ -1171,8 +1292,8 @@ class Meteorology():
                 'coordinates': 'time lat lon',
                 'type' : 'data'
             })
-            met_rad.attrs = met_dlwrf.attrs
-            met_rad.attrs.update({
+            # met_rad.attrs = met_dlwrf.attrs
+            met_rad.attrs = {
                 'title': 'NARR Radiation Input File for TWDB SCHISM',
                 'intitution': 'NOAA PSL',
                 'source': 'NARR',
@@ -1182,11 +1303,10 @@ class Meteorology():
                 'summary': 'Reformatted NARR radiation file for SCHISM simulation',
                 'keywords': 'meteorology, winds, model, forecast, radiation',
                 'license': 'Freely Distributed'
-            })
+            }
 
             met_rad.to_netcdf(filename.format(n=n,pri=config.met_priority_NARR), unlimited_dims='time')
         return
-
 
 class Fluvial():
     """
@@ -1204,6 +1324,222 @@ class Fluvial():
 
     def __str__(self):
         return 'inflows'
+
+    def generate(self):
+        """
+        Function to generate inflow source.nc files. Data pre-processed
+        from USGS, NOAA, and IBWC.
+
+        Inputs:
+            None, but relies on the existence of up-to-date discharge and
+            temperature data in the forcings folder.
+        Outputs:
+            Saves to disk the NetCDF files named "source.nc" in the format
+            expected by SCHISM.
+        """
+        # Do pre-processing for flow and temp
+        flows = self.build_hindcast('flow')
+        temps = self.build_hindcast('temp')
+        if self.simulation.simulation_mode == 'forecast':
+            flows = self.build_forecast(flows)
+            temps = self.build_forecast(temps)
+        # Final gap-filling
+        flows = flows.ffill().bfill()
+        temps = temps.ffill().bfill()
+
+        # Reshape temps to add salinity=0 everywhere
+        msource = np.c_[temps.to_numpy(), np.zeros(temps.shape)].reshape(
+            len(temps),2,len(self.simulation.inflow_settings))
+
+        # Locate the element index nearest to the inflow
+        coords = [[i['lon'], i['lat']] for i in self.simulation.inflow_settings]
+        ele = self.simulation.nearest_elem(coords)
+
+        # Create NetCDF file and add attributes
+        xrds = xr.Dataset(
+            coords = {
+                'time_vsource' : (['time_vsource'], np.arange(len(flows))),
+                'time_msource' : (['time_msource'], np.arange(len(flows)))},
+            data_vars = {
+                'source_elem' : (['nsources'], np.array(ele, dtype=int)+1),
+                'vsource' : (['time_vsource','nsources'], flows.to_numpy()),
+                'msource' : (['time_msource','ntracers','nsources'], msource),
+                'time_step_msource' : (['one'], np.array([86400.])),
+                'time_step_vsource' : (['one'], np.array([86400.])),
+                'time_step_vsink' : (['one'], np.array([86400.])) # Do we need this?
+            }
+        )
+        xrds['time_vsource'].attrs = {
+            'standard_name': 'time',
+            'long_name': 'time',
+            'units': 'days since {t}'.format(t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ')),
+            'coverage_content_type': 'coordinate',
+            'calendar': 'standard',
+            'axis': 'T'
+        }
+        xrds['time_msource'].attrs = xrds['time_vsource'].attrs
+        xrds['source_elem'].attrs = {
+            'long_name': 'source element index',
+            'units': 'index_start_1'
+        }
+        xrds['vsource'].attrs = {
+            'standard_name': 'water_volume_transport_in_river_channel',
+            'long_name': 'source discharge',
+            'units': 'm^3/s',
+            'coverage_content_type': 'physicalMeasurement',
+            'coordinates': 'time source_elem',
+            'type' : 'data'
+        }
+        xrds['msource'].attrs = {
+            'standard_name': 'water_temperature and water_salinity',
+            'long_name': 'source temperature and salinity',
+            'units': 'degree_C and 1',
+            'coverage_content_type': 'physicalMeasurement',
+            'coordinates': 'time source_elem',
+            'type' : 'data'
+        }
+        xrds['time_step_vsource'].attrs = {'long_name': 'time step in seconds'}
+        xrds['time_step_msource'].attrs = {'long_name': 'time step in seconds'}
+        xrds.attrs = {
+            'file_format' : 'NETCDF4',
+            'dimname' : list(xrds.dims)+['nsinks','time_vsink'],
+            'dims' : [xrds.dims[d] for d in xrds.dims]+[0,0],
+            'vars' : list(xrds.data_vars),
+            'title': 'SCHISM boundary condition file',
+            'intitution': 'Texas Water Development Board',
+            'source': 'USGS, NOAA, IBWC',
+            'creator_name': 'Kyle Wright',
+            'creator_email': 'Kyle.Wright at twdb.texas.gov',
+            'Conventions': 'CF-1.10, ACDD-1.3',
+            'summary': 'Inflow file for forcing TWDB SCHISM model',
+            'history': 'Data pre-processed to continuous timeseries',
+            'references': 'https://schism-dev.github.io/schism/master/index.html',
+            'keywords': 'SCHISM, hydrodynamic model, coastal, estuary, Texas',
+            'license': 'Freely Distributed'
+        }
+        # Save to disk in relevant folder
+        xrds.to_netcdf(os.path.join(self.simulation._simdir,'source.nc'))
+        return
+
+    def sort_gage_IDs(self, key='gage_IDs'):
+        """
+        Sort through all inflows to find the observation stations at which we
+        need to download a given data type, as specified by the inflows key name.
+        
+        **Inputs**
+            key (str) : Key of the 'inflows' dictionary through which to search.
+                Options are currently 'gage_IDs' and 'temp_IDs'
+        **Outputs**
+            Three lists of station IDs in the order (IDs_NOAA, IDs_USGS, IDs_IBWC)
+        """
+        IDs_noaa = [] # Initialize lists
+        IDs_usgs = []
+        IDs_ibwc = []
+
+        for inflow in self.simulation.inflow_settings:
+            for gage_ID in inflow[key]:
+                if '|' not in gage_ID:
+                    if len(gage_ID)==7:
+                        IDs_noaa.extend([gage_ID])
+                    elif len(gage_ID)==8:
+                        IDs_usgs.extend([gage_ID])
+                    elif len(gage_ID)==9:
+                        IDs_ibwc.extend([gage_ID])
+                else:
+                    gage_options = gage_ID.split('|')
+                    for gage_option in gage_options:
+                        if len(gage_option)==7:
+                            IDs_noaa.extend([gage_option])
+                        elif len(gage_option)==8:
+                            IDs_usgs.extend([gage_option])
+                        elif len(gage_option)==9:
+                            IDs_ibwc.extend([gage_option])
+                        else:
+                            print('Gage %s not recognized' % gage_option)
+
+        IDs_noaa = sorted(list(set(IDs_noaa)))
+        IDs_usgs = sorted(list(set(IDs_usgs)))
+        IDs_ibwc = sorted(list(set(IDs_ibwc)))
+        IDs_ibwc = [i[1:] for i in IDs_ibwc] # Get rid of starting I in each ID
+        return IDs_noaa, IDs_usgs, IDs_ibwc
+
+    def build_hindcast(self, keyword='flow'):
+        """
+        Sorts through the downloaded data for streamflow/temperature and creates a timeseries
+        for each inflow point. Returns a cleaned pandas dataframe with data for all hindcast
+        days and NaNs for all forecast days.
+        
+        **Inputs**
+            keyword (str) : Either 'flow' or 'temp'; specifies which data type to use
+        **Outputs**
+            Pandas dataframe containing cleaned hindcast data, with one column for each inflow
+        """
+        keyterm = {'flow':'gage_IDs','temp':'temp_IDs'}
+
+        dfs = []
+        # Use glob to find all files with 'flow' in the filename
+        files = glob.glob(os.path.join(self.simulation._parentdir,'data','OBS','*%s*.csv' % keyword))
+        for file_path in files:
+            dfs.append(pd.read_csv(file_path, index_col='datetime',
+                       parse_dates=True, infer_datetime_format=True))
+        # Combine all files into one DataFrame
+        df = pd.concat(dfs, axis=1)
+        
+        # First gap-filling:
+        df = df.interpolate(method='linear', limit=7).ffill().bfill() # newer pandas allows limit_area='outside' for ffill/bfill, add asap
+        
+        # Initialize a new container for the inflows matching the simulation window
+        data = DataSource._initialize_datetime_df(
+            self.simulation.time_start, self.simulation.time_end, freq='1D').tz_localize(None)
+
+        # Loop through inflows
+        for inflow in self.simulation.inflow_settings:
+            data[inflow['name']] = np.nan # Initialize inflow column to NaN
+            factor = inflow['ratio'] # only used for keyword=='flow'
+
+            # Loop through all associated gages
+            for n, gage_ID in enumerate(inflow[keyterm[keyword]]):
+                gage_ID = gage_ID.replace('I','') # Delete I from IBWC gages
+                if '|' not in gage_ID:
+                    # If there's only one option, just find column and add data
+                    gage_col = [col for col in df.columns if gage_ID in col][0]
+                    if n==0:
+                        # Replace NaNs with flow data
+                        data[inflow['name']] = data[inflow['name']].fillna(df[gage_col])
+                    elif n>0 and keyword=='flows':
+                        # Sum over inflows
+                        data[inflow['name']] += df[gage_col]
+                else:
+                    # For multiple options, initialize a new container for just that river
+                    multiflow = DataSource._initialize_datetime_df(
+                        self.simulation.time_start, self.simulation.time_end, freq='1D').tz_localize(None)
+                    multiflow[inflow['name']] = np.nan
+                    gage_options = gage_ID.split('|') # Find all gage options
+                    for gage_option in gage_options:
+                        try:
+                            # Check for that gage in order of priority. If it exists, fill NaNs
+                            gage_col = [col for col in df.columns if gage_option in col][0]
+                            multiflow[inflow['name']] = multiflow[inflow['name']].fillna(df[gage_col])
+                        except:
+                            continue
+                    # Once that river has been processed, either fill or add that data to inflow. 
+                    if n==0:
+                        data[inflow['name']] = data[inflow['name']].fillna(multiflow[inflow['name']])
+                    elif n>0 and keyword=='flows':
+                        data[inflow['name']] += multiflow[inflow['name']]
+
+            if keyword=='flow':
+                # Mutliply each flow by flow factor    
+                data[inflow['name']] *= factor
+        
+        return data
+
+    def build_forecast(self, data):
+        """
+        Adds forecast portion of the timeseries to each inflow.
+        At the moment, just carry present day forward for all data. Update with better approach later.
+        """
+        return data.ffill()
 
 class Hotstart():
     """
@@ -1269,7 +1605,8 @@ class Hotstart():
 
         # Initialize
         ts_interp = {}
-        [exec("ts_interp['{}']=[]".format(i)) for i in vars_schism]
+        for v in vars_schism:
+            ts_interp[v]=[]
         # Iterate over vertical layers
         for k in np.arange(self.simulation.nvrt):
             lzi = lzi0[k]
@@ -1390,389 +1727,3 @@ class Hotstart():
         xrds['tr_nd0'] = xrds['tr_nd']
 
         return xrds
-
-
-class Tide():
-    """
-    Class for adding tidal boundary conditions to TxBLEND simulations
-    """
-    def __init__(self, station_ID, hours_blended=72, **kwargs):
-        """
-        Initializes tidal boundary object
-        
-        **Required Inputs**
-            station_ID (str) : NOAA station ID to use for tides, both measurements and predictions
-            hours_blended (float) : Number of hours over which we blend the tidal observations and predictions
-        **Optional Inputs**
-            vert_offset (float) : Vertical offset by which to increase or decrease water level. Default none.
-            time_offset (str) : Time by which to offset the tidal signal to correct for difference
-                in location between station and boundary, expressed as a string readable by pandas.Timedelta().
-                For example, "45 min" will shift tidal signal 45 minutes earlier. Default none.
-            _datadir (str) : Path to simulation forcings data
-        """
-        self.station_ID = station_ID
-        self.hours_blended = hours_blended
-        # Set any other tide attributes
-        for attr, value in kwargs.items():
-            setattr(self,attr,value)
-        
-        self._initialize_NOAA_tide() # Initialize tidal BC
-
-    def _initialize_NOAA_tide(self):
-        """
-        Initialize a tidal boundary using NOAA observations + predictions
-        Current steps are: (1) correct for offset between water levels and tide predictions,
-        (2) blend the two over the specified blend window, (3) combine, (4) interpolate any NaNs
-        """
-        # Read downloaded tide data, making sure to parse datetimes
-        filename_NOAA_wse = glob.glob(os.path.join(self._datadir,r'wse_NOAA*.csv'))[0]
-        obs = pd.read_csv(filename_NOAA_wse, index_col='datetime',
-                         parse_dates=True, infer_datetime_format=True)
-        obs.rename(columns={self.station_ID: 'waterlevels'}, inplace=True)
-        filename_NOAA_pred = glob.glob(os.path.join(self._datadir,r'pred_NOAA*.csv'))[0]
-        pred = pd.read_csv(filename_NOAA_pred, index_col='datetime',
-                           parse_dates=True, infer_datetime_format=True)
-        pred.rename(columns={self.station_ID: 'tidepred'}, inplace=True)
-        
-        data = pred[['tidepred']].join(obs[['waterlevels']]) # Combine into one dataframe
-        
-        # Correct for time offset
-        if getattr(self,'time_offset',None) is not None:
-            data.index = data.index - pd.Timedelta(self.time_offset)
-        
-        # Find average offset between observations and predictions over this window
-        self.pred_offset = np.nanmedian(data['waterlevels'] - data['tidepred'])
-        data['tidepred_offset'] = data['tidepred'] + self.pred_offset
-        
-        # Create epoch array of standard integer hours since initial time
-        data['epoch'] = (data.index - data.index[0]) // pd.Timedelta("1 hr")
-        
-        # Find last valid observation, and work out from that the hours to blend
-        last_valid_time = data['waterlevels'].last_valid_index()
-        end_blend = float(data[data.index == last_valid_time]['epoch'])
-        begin_blend = end_blend - self.hours_blended
-        
-        # Generate array of weights ranging from 0 to 1 over blend window
-        weight=(np.arange(begin_blend,end_blend+1,1)-begin_blend)/(end_blend-begin_blend)
-        
-        # Blend tide predictions and observations using weight array
-        mask = (data['epoch'] >= begin_blend) & (data['epoch'] <= end_blend)
-        tp = data[mask]['tidepred_offset'].to_numpy()
-        wl = data[mask]['waterlevels'].to_numpy()
-        blended = tp*weight + wl*(1-weight)
-        
-        # Add back into dataframe
-        data['blended'] = data['waterlevels'] # copy raw waterlevels
-        data.loc[data['epoch'] >= end_blend, 'blended'] = \
-            data.loc[data['epoch'] >= end_blend, 'tidepred_offset'] # replace future with predictions
-        data.loc[mask, 'blended'] = blended # replace blended window with blended water levels
-        
-        # Save to attribute, get rid of other columns, eliminate NaNs
-        self.data = data['blended'].interpolate(method='linear')
-        # End init
-
-    def wse(self, year=None, month=None, day=None, hour=None, date=None):
-        """
-        Function to return the tidal water surface elevation for
-        this boundary at the given date.
-        
-        **Inputs**
-            year, month, day, hour (int) : Datetime at which to return water level
-            date (datetime object) : optionally provide pre-existing datetime object
-        **Outputs**
-            wsurf (float) : Water surface elevation at that time
-        """
-        # Filter for the date we're looking for
-        if date is None:
-            date = dt.datetime(year, month, day, hour)
-        # Grab water level nearest to that time
-        row = self.data.iloc[self.data.index.get_indexer([date], method='nearest')]
-        wsurf = float(row.values)
-        # Modify value if needed
-        wsurf += getattr(self,'vert_offset',0)
-        return wsurf
-
-class Inflow():
-    """
-    Class for adding discharge inflows to TxBLEND simulations
-    """
-    def __init__(self, **kwargs):
-        """
-        Initializes any kind of inflow
-        
-        **Required Inputs**
-            ID (str or int) : Integer ID, where to assign inflow
-            vary (str) : 'Constant', 'Monthly', or 'Daily'
-        **Optional Inputs**
-            name (str) : Colloquial name for this inflow; defaults to ID
-            gage_IDs (list of str) : USGS gage IDs to use for a varying inflow. Default is
-                to sum all gauges in the list. Note that multiple options can be given for
-                a single stream by using the or operator "|" inside a single string, with
-                preference given to the first option. For example,
-                gage_IDs=['08211500|08211200','08211520'] will return
-                (08211500 OR 08211200) + 08211520
-            values (float or list of floats) : Discharge values for a constant or
-                monthly inflow [cfs]; list length must equal 1 or 12
-            stream_IDs (list of str) : NWM stream IDs to use for a varying inflow forecast
-            adcon (float) : Constant value to add to a varying input
-            factr (float) : Factor value by which to scale varying input
-            _datadir (str) : Path to simulation forcings data
-        """
-        # Set inflow attributes
-        for attr, value in kwargs.items():
-            setattr(self,attr,value)
-        # Check for essential attributes
-        if getattr(self,'ID',None) is None:
-            raise AttributeError("Inflow requires 'vary' to be specified")
-        self.ID = str(self.ID) # Ensure it's a string
-        if getattr(self,'vary',None) is None:
-            raise AttributeError("Inflow requires 'vary' to be specified")
-
-        # Depending on type of input, initialize other details
-        if self.vary == 'Constant':
-            self._initialize_constant_flow()
-        elif self.vary == 'Monthly':
-            self._initialize_monthly_flow()
-        elif self.vary == 'Daily':
-            self._initialize_daily_flow()
-        else:
-            raise TypeError("Input for 'vary' not recognized. Options are 'Constant', 'Monthly', or 'Daily'")
-
-    def _initialize_constant_flow(self):
-        """Initialize a constant inflow"""
-        if getattr(self,'values',None) is None:
-            raise AttributeError("Constant inflow requires value to be specified")
-        if type(self.values)==list:
-            if len(self.values) > 1:
-                raise TypeError("Inflow of type 'Constant' does not accept multiple values")
-            else:
-                self.values = self.values[0]
-        return
-
-    def _initialize_monthly_flow(self):
-        """Initialize a monthly-varying inflow"""
-        if getattr(self,'values',None) is None:
-            raise AttributeError("Monthly inflow requires values to be specified")
-        if len(self.values) != 12:
-            raise TypeError("Inflow of type 'Monthly' requires 12 values")
-        return
-
-    def _initialize_daily_flow(self):
-        """Initialize a daily-varying inflow"""
-        if getattr(self,'gage_IDs',None) is None:
-            raise AttributeError("Daily inflow requires USGS gage IDs to be specified")
-        
-        # Read downloaded gage data, making sure to parse datetimes
-        filename_USGS = glob.glob(os.path.join(self._datadir,r'flow_USGS*.csv'))[0]
-        df = pd.read_csv(filename_USGS, index_col='datetime',
-                         parse_dates=True, infer_datetime_format=True)
-        
-        # Need to narrow down df to the columns included in inflow
-        columns = [] # initialize
-        # Loop through gages included in this inflow
-        for n, ID in enumerate(self.gage_IDs):
-            # Check if any gages allow substitutes
-            if '|' in ID:
-                # If so, we need to figure out which gage to use
-                gage_options = ID.split('|') # Separate options
-                for gage in gage_options:
-                    # Figure out each gage's column name
-                    columns.extend([str(c) for c in df.keys() if gage in c])
-            else:
-                # Figure out single gage's column name
-                columns.extend([str(c) for c in df.keys() if ID in c])
-        # Filter df down to relevant inflows, and save into attribute
-        data = df[columns]
-
-        # Fill data gaps with lower-priority gages until NaNs are <10% of the timeseries
-        for n in range(1,len(columns)):
-            # Check whether % of NaNs in column 0 is > 10%
-            if data.isna().sum()[0]/len(data[columns[0]]) > 0.1:
-                # If so, fill NaNs with next-priority gage
-                data[columns[0]] = data[columns[0]].fillna(data[columns[n]])
-            else:
-                # If not, we have enough data
-                break
-        # Get rid of all but column 0
-        self.data = data[columns[0]]
-        # clear out sparse nans / nodata by interpolating over them
-        self.data = self.data.interpolate(method='linear')
-        # TO-DO: blend hind / fore once NWM module is supported
-        return
-
-    def Q(self, year=None, month=None, day=None, date=None):
-        """
-        Function to return the discharge at this inflow for the given date.
-        Currently, date requests outside the range of downloaded data return
-        the nearest values available.
-        
-        **Inputs**
-            year, month, day (int) : Datetime at which to return discharge
-            date (datetime object) : optionally provide pre-existing datetime object
-        **Outputs**
-            flow (int) : Daily discharge on that day, rounded to nearest integer
-        """
-
-        # If inflow is constant, return the same value as always
-        if self.vary == 'Constant':
-            return round(self.values)
-        
-        # Otherwise, filter for the date we're looking for
-        if date is None:
-            date = dt.datetime(year, month, day)
-        
-        # If inflow is monthly, return the Nth number from values
-        if self.vary == 'Monthly':
-            return round(self.values[int(date.month)-1])
-        
-        # If inflow varies daily, read from downloaded data
-        if self.vary == 'Daily':
-            # Return nearest date in dataframe
-            row = self.data.iloc[self.data.index.get_indexer([date], method='nearest')]
-            # ^Dates before/after range return first/last row, respectively
-            # Sum the values in that row
-            flow = np.nansum(row.to_numpy())
-            # Modify value if needed
-            flow += getattr(self,'adcon',0)
-            flow *= getattr(self,'factr',1)
-            return round(flow)
-
-class Wind():
-    """
-    Class for adding wind forcings to TxBLEND simulations
-    """
-    def __init__(self, speed=0, direction=0, station_IDs=None,
-                 NAM_ID=None, **kwargs):
-        """
-        Initializes wind forcing object. Options include (1) setting a constant
-        speed/direction, (2) using wind observations from NOAA stations, (3) using
-        forecasted winds from NAM, and blended combinations of these choices.
-        
-        **Optional Inputs**
-            speed (float) : Default or constant wind speed
-            direction (float) : Default or constant wind direction in degrees
-            station_ID (list of str) : NOAA station IDs to use for wind measurements
-                TO-DO: Currently only uses first ID, need to add ability to average more than one
-            NAM_ID (str) : Location ID to use for NAM wind forecasts, should match one
-                downloaded into forcings folder.
-            _datadir (str) : Path to simulation forcings data
-        """
-        self.speed = speed
-        self.direction = direction
-        self.station_IDs = station_IDs
-        self.NAM_ID = NAM_ID
-        # Set any other wind attributes
-        for attr, value in kwargs.items():
-            setattr(self,attr,value)
-        
-        if station_IDs is not None:
-            self._initialize_NOAA_wind() # initialize observations
-            self.data = self.observations.copy()
-        
-        if NAM_ID is not None:
-            self._initialize_NAM_wind() # initialize forecast
-            self.data = self.forecast.copy()
-        
-        if station_IDs is not None and NAM_ID is not None:
-            # if both are used, create seamless merged dataset
-            self.data = DataSource._initialize_datetime_df(self.observations.index[0], 
-                                                   self.forecast.index[-1], freq="1H")
-            self.data = self.data.join(self.observations)
-            self.data.fillna(self.forecast, inplace=True)
-            # NAM data is 3-hourly, fill in the NaNs just in case
-            self.data = self.data.interpolate(method='nearest', limit=2)
-
-    def _initialize_NOAA_wind(self):
-        """
-        Function loads relevant NOAA wind observations and saves them into 'observations'
-        attribute with two columns, 'speed' and 'direction'. Also fills some NaNs.
-        """
-        # Read downloaded wind data, making sure to parse datetimes
-        filename_NOAA_wind = glob.glob(os.path.join(self._datadir,r'wind_NOAA*.csv'))[0]
-        obs = pd.read_csv(filename_NOAA_wind, index_col='datetime',
-                         parse_dates=True, infer_datetime_format=True)
-        
-        # Need to narrow down df to the stations included
-        columns = [] # initialize
-        #---------this section will change when we add averaging----
-        ID = self.station_IDs[0].split('_')[0]
-        # Figure out column names
-        columns.extend([str(c) for c in obs.keys() if ID in c])
-        # Filter df to relevant stations, rename columns
-        obs = obs[columns].rename(columns={ID+'_speed':'speed',
-                                           ID+'_direction':'direction'})
-        #----------------------------------
-        # fill up to 6 hours of NaNs, save into attribute
-        self.observations = obs.interpolate(method='nearest', limit=6)
-        return
-
-    def _initialize_NAM_wind(self):
-        """
-        Function loads relevant NAM wind forecasts and saves them into 'forecast'
-        attribute with two columns, 'speed' and 'direction'.
-        """
-        # Read forecasted wind data, making sure to parse datetimes
-        filename_NAM_wind = glob.glob(os.path.join(self._datadir,r'wind_NAM*.csv'))[0]
-        fore = pd.read_csv(filename_NAM_wind, index_col='datetime',
-                           parse_dates=True, infer_datetime_format=True)
-        # Figure out column names
-        ID = self.NAM_ID
-        columns = [str(c) for c in fore.keys() if ID in c]
-        # Filter df to relevant location, rename columns
-        self.forecast = fore[columns].rename(columns={ID+'_speed':'speed',
-                                                      ID+'_direction':'direction'})
-        return
-
-    def spd_dir(self, year=None, month=None, day=None, hour=None, date=None):
-        """
-        Function to return the wind speed and direction at the given date.
-        
-        **Inputs**
-            year, month, day, hour (int) : Datetime at which to return wind
-            date (datetime object) : optionally provide pre-existing datetime object
-        **Outputs**
-            speed (float) : Wind speed at that time
-            direction (float) : Wind direction at that time
-        """
-        # Filter for the date we're looking for
-        if date is None:
-            date = dt.datetime(year, month, day, hour)
-        else:
-            # Make sure datetime is rounded to nearest hour to ensure match
-            date = date.replace(minute=0, second=0, microsecond=0)
-        
-        try:
-            # Find row in self.data matching that date
-            row = self.data[self.data.index == date]
-            speed = float(row['speed'])
-            direction = float(row['direction'])
-        except:
-            # If that fails for any reason, return default speed/dir
-            speed = self.speed
-            direction = self.direction
-
-        return speed, direction
-
-    def spd(self, year=None, month=None, day=None, hour=None, date=None):
-        """Convenience wrapper for Wind.speed_dir that returns only speed
-        
-        **Inputs**
-            year, month, day, hour (int) : Datetime at which to return wind
-            date (datetime object) : optionally provide pre-existing datetime object
-        **Outputs**
-            speed (float) : Wind speed at that time
-        """
-        speed, direction = self.spd_dir(year, month, day, hour, date)
-        return speed
-
-    def dir(self, year=None, month=None, day=None, hour=None, date=None):
-        """Convenience wrapper for Wind.speed_dir that returns only direction
-        
-        **Inputs**
-            year, month, day, hour (int) : Datetime at which to return wind
-            date (datetime object) : optionally provide pre-existing datetime object
-        **Outputs**
-            direction (float) : Wind direction at that time
-        """
-        speed, direction = self.spd_dir(year, month, day, hour, date)
-        return direction

@@ -45,35 +45,39 @@ class DataSource():
         **Inputs**
             variable (str) : Environmental variable to download. Recognized options
                 include waterlevels, tidepredictions, winds, currents, streamflow,
-                meteorology, ocean, and salinity
+                meteorology, ocean, salinity, and temperature (and some common aliases)
         """
         if simulation is not None:
             self.simulation = simulation
 
         try:
-            if variable == 'waterlevels':
+            variable = variable.replace('_','').lower()
+            if variable in ['wse','waterlevel','waterlevels','surfel']:
                 output = self._get_waterlevels(**kwargs)
                 return output
-            elif variable == 'tidepredictions':
+            elif variable in ['tidepred','tidepredictions']:
                 output = self._get_tidepredictions(**kwargs)
                 return output
-            elif variable == 'winds':
+            elif variable in ['wind','winds','windvel','windvelocity','windspeed']:
                 output = self._get_winds(**kwargs)
                 return output
-            elif variable == 'meteorology':
+            elif variable in ['met','meteorology','precip','precipitation','rad','radiation','rainfall','pressure','humidity']:
                 output = self._get_met(**kwargs)
                 return output
-            elif variable == 'ocean':
+            elif variable in ['ocean']:
                 output = self._get_ocean(**kwargs)
                 return output
-            elif variable == 'currents':
+            elif variable in ['vel','currents','watervel','watervelocity','u','v','uvel','vvel']:
                 output = self._get_currents(**kwargs)
                 return output
-            elif variable == 'streamflow':
+            elif variable in ['q','flow','streamflow','discharge']:
                 output = self._get_streamflow(**kwargs)
                 return output
-            elif variable == 'salinity':
+            elif variable in ['s','sal','salinity','seasurfacesalinity']:
                 output = self._get_salinity(**kwargs)
+                return output
+            elif variable in ['t','temp','temperature','watertemp','watertemperature']:
+                output = self._get_temp(**kwargs)
                 return output
             else:
                 raise TypeError("Variable type not recognized")
@@ -198,14 +202,17 @@ class _NOAA(DataSource):
 
             # Check multiple products until we get all the data we want:
             for product in ['water_level','hourly_height']:
-                # Request water levels
-                station_waterlevels = station.get_data(
-                    begin_date=begin_date.strftime('%Y%m%d %H:%M'),
-                    end_date=end_date.strftime('%Y%m%d %H:%M'),
-                    product=product,
-                    datum=config.datum,
-                    units=config.units,
-                    time_zone="gmt")
+                try:
+                    # Request water levels
+                    station_waterlevels = station.get_data(
+                        begin_date=begin_date.strftime('%Y%m%d %H:%M'),
+                        end_date=end_date.strftime('%Y%m%d %H:%M'),
+                        product=product,
+                        datum=config.datum,
+                        units=config.units,
+                        time_zone="gmt")
+                except:
+                    continue
 
                 # Get rid of columns that aren't "value" (v), rename column to station ID
                 station_waterlevels = station_waterlevels[['v']].rename(
@@ -283,16 +290,21 @@ class _NOAA(DataSource):
 
         # Loop through NOAA station IDs
         for n, ID in enumerate(IDs):
-            station = nc.Station(ID) # Connect to station
-            # Request tide predictions
-            station_tidepred = station.get_data(
-                begin_date=begin_date.strftime('%Y%m%d %H:%M'),
-                end_date=end_date.strftime('%Y%m%d %H:%M'),
-                product="predictions",
-                datum=config.datum,
-                interval='h',
-                units=config.units,
-                time_zone="gmt")
+            try:
+                station = nc.Station(ID) # Connect to station
+                # Request tide predictions
+                station_tidepred = station.get_data(
+                    begin_date=begin_date.strftime('%Y%m%d %H:%M'),
+                    end_date=end_date.strftime('%Y%m%d %H:%M'),
+                    product="predictions",
+                    datum=config.datum,
+                    interval='h',
+                    units=config.units,
+                    time_zone="gmt")
+            except:
+                if self.simulation.verbose:
+                    print('Failed to connect to station %s; skipping' % ID)
+                continue
 
             # Often returns duplicate dates for some reason, filter those out:
             station_tidepred = station_tidepred[~station_tidepred.index.duplicated(keep='first')]
@@ -355,15 +367,20 @@ class _NOAA(DataSource):
 
         # Loop through NOAA station IDs
         for n, ID in enumerate(IDs):
-            station = nc.Station(ID) # Connect to station
-            # Request wind observations
-            station_winds = station.get_data(
-                begin_date=begin_date.strftime('%Y%m%d %H:%M'),
-                end_date=end_date.strftime('%Y%m%d %H:%M'),
-                product="wind",
-                interval='h',
-                units=config.units,
-                time_zone="gmt")
+            try:
+                station = nc.Station(ID) # Connect to station
+                # Request wind observations
+                station_winds = station.get_data(
+                    begin_date=begin_date.strftime('%Y%m%d %H:%M'),
+                    end_date=end_date.strftime('%Y%m%d %H:%M'),
+                    product="wind",
+                    interval='h',
+                    units=config.units,
+                    time_zone="gmt")
+            except:
+                if self.simulation.verbose:
+                    print('Failed to connect to station %s; skipping' % ID)
+                continue
 
             # Get rid of columns that aren't speed/dir, add station ID to column names
             station_winds = station_winds[['s','d']].rename(
@@ -510,6 +527,80 @@ class _NOAA(DataSource):
                 currents = self._append_existing_df(filename, currents)
         if output:
             return currents
+        else:
+            return
+
+    def _get_temp(self,
+                  IDs,
+                  save=True,
+                  output=False,
+                  overwrite=False,
+                  **kwargs):
+        """
+        For a list of NOAA station IDs, download temperature corresponding
+        to date range for a given Simulation object. Automatically returns
+        a daily average.
+
+        **Inputs**
+            IDs (list of str) : List of NOAA tide station IDs from
+                which to download data.
+            save (bool) : Whether to save the downloaded tide data in
+                .csv format to the relevant data folder. Default True
+            output (bool) : Whether to return the tide data after the
+                function call. Default False.
+            overwrite (bool) : If save is True, this flag will determines
+                whether we overwrite any data already saved on disk.
+        **Outputs**
+            temps (pandas.Dataframe) : Water temperature observations.
+                Only returned if output flag is True.
+        """
+        # Date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        if self.simulation.simulation_mode == 'forecast':
+            end_date = self.simulation.time_now
+        else:
+            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+
+        # Create dataframe with datetime index
+        temps = self._initialize_datetime_df(begin_date, end_date, '1D').tz_localize(None)
+
+        # Loop through NOAA station IDs
+        for n, ID in enumerate(IDs):
+            try:
+                station = nc.Station(ID) # Connect to station
+                # Request tide predictions
+                station_temp = station.get_data(
+                    begin_date=begin_date.strftime('%Y%m%d %H:%M'),
+                    end_date=end_date.strftime('%Y%m%d %H:%M'),
+                    product="water_temperature",
+                    interval='h',
+                    units=config.units,
+                    time_zone="gmt")
+            except:
+                if self.simulation.verbose:
+                    print('Failed to connect to station %s; skipping' % ID)
+                continue
+
+            # Get rid of columns that aren't "value" (v), rename column to station ID
+            station_temp = station_temp[['v']].rename(
+                columns={'v': ID})
+            # Resample to daily average
+            temps = temps.join(station_temp.resample('D').mean())
+
+        if self.simulation.verbose:
+            print("Temperature successfully downloaded from NOAA! Here's an output snippet:")
+            print(temps.head())
+        if save:
+            # Save to data folder
+            basename = 'NOAA_temp_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+                                                end_date.strftime('%Y%m%d'))
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            if overwrite is True or not os.path.exists(filename):
+                temps.to_csv(filename, index_label='datetime')
+            else:
+                temps = self._append_existing_df(filename, temps)
+        if output:
+            return temps
         else:
             return
 
@@ -687,11 +778,13 @@ class _USGS(DataSource):
                 # If 72137_Mean or 00060_Mean unavailable, skip it
                 continue
             # Filter out obvious instrument errors
-            gage_flow[gage_flow < -1000] = np.nan
-            gage_flow[gage_flow > 100000] = np.nan
+            gage_flow[gage_flow < -1e3] = np.nan
+            gage_flow[gage_flow > 1e7] = np.nan
             # Save into combined dataframe
             flows = flows.join(gage_flow.tz_localize(None))
 
+        if config.units == 'metric':
+            flows *= 0.028316847 # Convert from cfs to m3/s
         if self.simulation.verbose:
             print("Discharge successfully downloaded from USGS! Here's an output snippet:")
             print(flows.head())
@@ -771,6 +864,8 @@ class _USGS(DataSource):
         # Add ID to column names
         waterlevels.columns = [ID+'_'+code for code in waterlevels.columns]
         
+        if config.units == 'metric':
+            waterlevels *= 0.3048 # Convert from ft to m
         if self.simulation.verbose:
             print("Water level successfully downloaded from USGS! Here's an output snippet:")
             print(waterlevels.head())
@@ -787,6 +882,195 @@ class _USGS(DataSource):
             return waterlevels
         else:
             return
+
+    def _get_temp(self,
+                  IDs,
+                  save=True,
+                  output=False,
+                  overwrite=False,
+                  **kwargs):
+        """
+        For a given USGS gage ID, download temperatures corresponding
+        to date range for a given Simulation object. Automatically returns a daily average.
+
+        **Inputs**
+            IDs (list of str) : List of USGS gage IDs from
+                which to download data.
+            save (bool) : Whether to save the downloaded water level data in
+                .csv format to the relevant data folder. Default False.
+            output (bool) : Whether to return the water level data after the
+                function call. Default True.
+            overwrite (bool) : If save is True, this flag will determines
+                whether we overwrite any data already saved on disk.
+        **Outputs**
+            temps (pandas.Dataframe) : Temperature observations.
+                Only returned if output flag is True.
+        """
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        if self.simulation.simulation_mode == 'forecast':
+            end_date = self.simulation.time_now
+            end = None # No need to specify
+        else:
+            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+            end = end_date.strftime('%Y-%m-%d')
+        # Create dataframe with datetime index
+        temps = self._initialize_datetime_df(begin_date, end_date, freq='1D').tz_localize(None)
+        
+        if config.units == 'metric':
+            paramCd = '00010' # degC
+        else:
+            paramCd = '00011' # degF
+
+        # Loop through USGS gage IDs
+        for n, ID in enumerate(IDs):
+            # Grab temperature data
+            tdata = nwis.get_record(sites=ID, service='iv', 
+                                    parameterCd=paramCd,
+                                    start=begin_date.strftime('%Y-%m-%d'),
+                                    end=end)
+            # Keep just the first column returned, there may be multiple sensors
+            tdata = tdata[[tdata.keys()[0]]].tz_localize(None)
+            tdata.columns = [ID] # Change column name
+            # Resample to daily average
+            temps = temps.join(tdata.resample('D').mean())
+
+        if self.simulation.verbose:
+            print("Temperature successfully downloaded from USGS! Here's an output snippet:")
+            print(temps.head())
+        if save:
+            # Save to data folder
+            basename = 'USGS_temp_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+                                                end_date.strftime('%Y%m%d'))
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            if overwrite is True or not os.path.exists(filename):
+                temps.to_csv(filename, index_label='datetime')
+            else:
+                temps = self._append_existing_df(filename, temps)
+        if output:
+            return temps
+        else:
+            return
+
+#---------------------------------------------
+# IBWC Gages
+#---------------------------------------------
+class _IBWC(DataSource):
+    """
+    Child data_source class for International Boundary and Water Commission datasets
+    """
+    def __init__(self, simulation=None, **kwargs):
+        """
+        Initialize a IBWC object
+        """
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+        # Initialize DataSource
+        super().__init__(simulation)
+
+        self.base_url = r'https://waterdata.ibwc.gov/AQWebportal/Export/DataSet?DataSet={variable}%40{ID}'+\
+            '&Calendar=CALENDARYEAR&DateRange=EntirePeriodOfRecord&UnitID=128&Conversion=Aggregate'+\
+            '&IntervalPoints=Daily&ApprovalLevels=False&Qualifiers=False&Step=1&ExportFormat=csv&Compressed=False'+\
+            '&RoundData=True&GradeCodes=False&InterpolationTypes=False&Timezone=0&_=1746569469775'
+
+        self.var_names = {
+            'flow' : 'Discharge.Daily%20Rounded',
+            'wse' : 'Stage.Historic%20Daily'
+        }
+
+    def get_station_coordinates(self, ID):
+        """
+        Function will return the lat,lon coordinates of a IBWC gage ID
+        **Station locations accessed via USGS database**
+
+        **Inputs**
+            ID (str) : ID of station
+        **Outputs**
+            latitude (float) : Station latitude
+            longitude (float) : Station longitude
+        """
+        # Connect to station to get location
+        st, md = nwis.get_info(sites=[ID])
+        return st['dec_lat_va'][0], st['dec_long_va'][0]
+
+    def _get_streamflow(self,
+                        IDs,
+                        save=True,
+                        output=False,
+                        overwrite=True,
+                        **kwargs):
+        """
+        For a list of IBWC gage IDs, download daily discharge. Automatically
+        downloads entire time series.
+
+        **Inputs**
+            IDs (list of str) : List of IBWC gage IDs from
+                which to download data.
+            save (bool) : Whether to save the downloaded inflow data in
+                .csv format to the relevant data folder. Default True
+            output (bool) : Whether to return the inflow data after the
+                function call. Default False.
+            overwrite (bool) : If save is True, this flag will determines
+                whether we overwrite any data already saved on disk.
+        **Outputs**
+            flows (pandas.Dataframe) : Daily discharge observations.
+                Only returned if output flag is True.
+        """
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        if self.simulation.simulation_mode == 'forecast':
+            end_date = self.simulation.time_now
+        else:
+            end_date = self.simulation.time_end + pd.Timedelta('1 day')
+        # Create dataframe with datetime index
+        flows = self._initialize_datetime_df(begin_date, end_date, freq='1D').tz_localize(None)
+
+        # Loop through IBWC gage IDs
+        for n, ID in enumerate(IDs):
+            # Request streamflow
+            url = self._url_constructor('flow',ID)
+            gage_flow = pd.read_csv(url, encoding='unicode_escape', header=4)
+            
+            # Reformat the file a bit
+            gage_flow = gage_flow.iloc[:-1] # Delete disclaimer in last row
+            gage_flow.index = pd.to_datetime(
+                gage_flow[gage_flow.keys()[0]], format='%Y%m%d %H:%M:%S')
+            gage_flow = gage_flow[[gage_flow.keys()[-1]]]
+            gage_flow = gage_flow.rename(columns={gage_flow.keys()[0]: ID+'R'})
+            # Filter out obvious instrument errors
+            gage_flow[gage_flow < 0] = np.nan
+            gage_flow[gage_flow > 100000] = np.nan
+            # Save into combined dataframe
+            flows = flows.join(gage_flow.tz_localize(None))
+
+        if self.simulation.verbose:
+            print("Discharge successfully downloaded from IBWC! Here's an output snippet:")
+            print(flows.head())
+        if save:
+            # Save to data folder
+            basename = 'IBWC_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+                                                end_date.strftime('%Y%m%d'))
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            if overwrite is True or not os.path.exists(filename):
+                flows.to_csv(filename, index_label='datetime')
+            else:
+                flows = self._append_existing_df(filename, flows)
+        if output:
+            return flows
+        else:
+            return
+
+    def _url_constructor(self, variable, ID):
+        """
+        Construct server URL for IBWC timeseries data.
+        Optional variables are flow and wse.
+        """
+        url = self.base_url.format(
+            variable = self.var_names[variable],
+            ID = ID
+        )
+        return fr"{url}"
 
 #---------------------------------------------
 # North American Mesoscale (NAM) Wind Forecasts
@@ -978,9 +1262,9 @@ class _NARR(DataSource):
                 try:
                     # Download file from THREDDS
                     filename_var = filename_raw.format(var=var,
-                        first=date_range[0].strftime('%Y%m%d'),
-                        last=date_range[0].strftime('%Y%m%d'))
-                    url = self._url_constructor(var_names[var], date_range)
+                        first=date_range[0][:10].replace('-',''),
+                        last=date_range[1][:10].replace('-',''))
+                    url = self._url_constructor(self.var_names[var], date_range)
                     urllib.request.urlretrieve(url, filename_var)
                 except:
                     print('NARR download failed for variable %s and date range %s' % (var, date_range))
@@ -1093,8 +1377,11 @@ class _HYCOM(DataSource):
         
         for day in days.index:
             for var in self.var_names:
-                # Download file from THREDDS
+                # Filename for new file
                 filename_var = filename_raw.format(var=var, date=day.strftime('%Y%m%d'))
+                if os.path.exists(filename_var) and ((self.simulation.time_now-day).days>1):
+                    continue # If we already have it, skip download
+                # Otherwise, download file from THREDDS
                 url = self._url_constructor(var, day)
                 try:
                     urllib.request.urlretrieve(url, filename_var)
@@ -1407,6 +1694,7 @@ class _WDFT(DataSource):
 #---------------------------------------------
 NOAA = _NOAA()
 USGS = _USGS()
+IBWC = _IBWC()
 # NAM = _NAM()
 GFS = _GFS()
 NARR = _NARR()

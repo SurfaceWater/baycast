@@ -13,7 +13,7 @@ from . import config
 from .formatting import IO_GEOM
 from .visualization import Visualization
 from .validation import Validation, Stats
-from .data_sources import DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR
+from .data_sources import DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR, IBWC
 from . import forcings
 import subprocess
 
@@ -48,28 +48,33 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.time_end = config.time_end
         self.duration = config.duration
         self.tide_names = config.tide_names
+        self.inflow_settings = config.inflow_settings
         self.verbose = config.verbose
         self._parentdir = config._parentdir
         self._simdir = config._simdir
-        self.SED = config.SED
         self.use_hotbase = config.use_hotbase
         
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
             setattr(self,attr,value)
 
+        self._check_dates() # Make sense of the date information
+
         # Initialize abstract subclasses
         # super().__init__() # Doesn't work for multiple inheritance
         IO_GEOM.__init__(self)
         Visualization.__init__(self)
         Validation.__init__(self)
-        
-        self._check_dates() # Make sense of the date information
-        # self._prep_validdir() # prep validation directory
-        self.read_gr3() # Load mesh, coordinates needed for data download
+
+        # Initialize forcings
+        self.tides = forcings.Tides(self)
+        self.ocean = forcings.Ocean(self)
+        self.hotstart = forcings.Hotstart(self)
+        self.fluvial = forcings.Fluvial(self)
+        self.meteorology = forcings.Meteorology(self)
 
     def __str__(self):
-        text = "This is a TEXAS BAYCAST model.\n" + \
+        text = "TWDB TEXAS BAYCAST: \n" + \
                "Simulation will run from %s to %s UTC." % \
                (self.time_start, self.time_end)
         return text
@@ -155,22 +160,38 @@ class Simulation(IO_GEOM, Visualization, Validation):
         return
 
     # Lumped Operations
-    def get_forcings(self, overwrite=False):
+    def get_forcings(self, overwrite=True):
         """
-        Bulk download all forcings at default locations.
+        Bulk download all relevant forcings at default locations.
         
         **Optional Inputs**
-            local (bool) : If local is true, only downloads forcings for local bay.
-                Requires local settings to be set.
             overwrite (bool) : Optional flag to overwrite any existing files on disk
         **Outputs**
             Saves all forcings files to disk in relevant data folder.
         """
-        NOAA.get_dataset('waterlevels', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
-        NOAA.get_dataset('tidepredictions', self, IDs=NOAA_IDs_tide, overwrite=overwrite)
-        NOAA.get_dataset('winds', self, IDs=NOAA_IDs_wind, overwrite=overwrite)
-        USGS.get_dataset('streamflow', self, IDs=USGS_IDs, overwrite=overwrite)
-        NAM.get_dataset('winds', self, overwrite=overwrite)
+        # Download meteorological inputs
+        if (self.simulation_mode=='forecast') or ((self.time_now-self.time_end).days<=31):
+            try:
+                GFS.get_dataset('meteorology', self, overwrite=overwrite)
+            except:
+                print('GFS download failed')
+        if (self.time_start.month<self.time_now.month) or (self.duration.days>31):
+            try:
+                NARR.get_dataset('meteorology', self, overwrite=overwrite)
+            except:
+                print('NARR download failed')
+        # Download observational inputs
+        _,u,i = self.fluvial.sort_gage_IDs('gage_IDs')
+        USGS.get_dataset('streamflow', self, IDs=u, overwrite=overwrite)
+        IBWC.get_dataset('streamflow', self, IDs=i, overwrite=overwrite)
+        n,u,_ = self.fluvial.sort_gage_IDs('temp_IDs')
+        NOAA.get_dataset('temperature', self, IDs=n, overwrite=overwrite)
+        USGS.get_dataset('temperature', self, IDs=u, overwrite=overwrite)
+        # Download ocean boundary inputs
+        try:
+            HYCOM.get_dataset('ocean', self, overwrite=overwrite)
+        except:
+            print('HYCOM download failed')
         return
 
     def preprocess(self, on_disk=True):
@@ -182,8 +203,39 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         Calling this function with input of False will not modify anything on disk.
         """
-        # Add forcing objects to simulation attributes
-        
+        # Run generate function on each forcing attribute
+        forces = [
+            self.tides,
+            self.ocean,
+            self.hotstart,
+            self.fluvial,
+            self.meteorology
+        ]
+        for force in forces:
+            try:
+                force.generate()
+            except Exception as ec:
+                print ('Failed to generate %s forcing with following error:' % str(force))
+                print(ec)
+        return
+
+    def run(self):
+        """
+        Wrapper method for running the simulation
+        """
+        if self.verbose:
+            print('Running BAYCAST')
+        # Go to local bay directory
+        startdir = os.getcwd()
+        os.chdir(self._localdir)
+        # Run the model
+        command = "../../bin/%s" % self.txb_version
+        output = subprocess.check_output(command, text=True)
+        if self.verbose:
+            print(output)
+            print('Simulation complete!')
+        # Go back
+        os.chdir(startdir)
         return
 
     def postprocess(self, on_disk=True):
@@ -210,25 +262,6 @@ class Simulation(IO_GEOM, Visualization, Validation):
         if on_disk:
             self.output_to_netcdf()
             self.backup_files()
-        return
-
-    def run(self):
-        """
-        Method to actually run a txblend simulation
-        """
-        if self.verbose:
-            print('Running TxBLEND for %s:' % self.system)
-        # Go to local bay directory
-        startdir = os.getcwd()
-        os.chdir(self._localdir)
-        # Run the model
-        command = "../../bin/%s" % self.txb_version
-        output = subprocess.check_output(command, text=True)
-        if self.verbose:
-            print(output)
-            print('Simulation complete!')
-        # Go back
-        os.chdir(startdir)
         return
 
     def validate(self, **kwargs):
@@ -272,100 +305,6 @@ class Simulation(IO_GEOM, Visualization, Validation):
             print(er)
             pass
         del ax
-        return
-
-    # Old data Processing
-    def add_inflows(self, inflow_settings=None):
-        """
-        Function to add inflows to a TxBLEND simulation
-        
-        **Inputs**
-            inflow_settings (list of dict) : List containing a separate dictionary for each
-                inflow, with each dictionary containing the settings necessary for calling
-                txblend.forcings.Inflow(). See that class for details. Default is to use
-                self.inflow_settings, potentially inherited from settings.py, but settings
-                provided in function call are given priority.
-        **Outputs**
-            Saves a list of forcings.Inflow objects to self.inflows, and (if provided)
-            updates self.inflow_settings to add any provided in function call.
-        """
-        # If inflow_settings was provided in function call, add to settings attribute
-        if inflow_settings is not None:
-            if getattr(self,'inflow_settings',None) is None:
-                self.inflow_settings = inflow_settings
-            else:
-                self.inflow_settings.extend(inflow_settings)
-        # Above ensures that we always have settings saved that match inflows
-
-        self.inflows = [] # Initialize
-        # Loop through settings list
-        for setting in self.inflow_settings:
-            # Add new forcings.Inflow object using settings from flow
-            self.inflows.extend([forcings.Inflow(**setting, _datadir=self._datadir)])
-        return
-
-    def clear_inflows(self):
-        """
-        Because add_inflows merely appends new inflows, if we want to start from scratch,
-        this function will clear out any inflows that have been previously added
-        """
-        self.inflow_settings = None
-        self.inflows = None
-        return
-    
-    def gages(self):
-        """Return a list of all the USGS gages used by inflows for this model"""
-        if getattr(self,'inflow_settings',None) is None:
-            return None
-        else:
-            # Loop through inflow_settings and find gage IDs
-            gage_list = []
-            for flow in self.inflow_settings:
-                if flow['vary'] == 'Daily':
-                    for gage in flow['gage_IDs']:
-                        gage_list.extend(gage.split('|'))
-            return gage_list
-
-    def add_tides(self, tide_settings=None):
-        """
-        Function to add tides to a TxBLEND simulation. Currently supports one tidal location.
-
-        **Inputs**
-            tide_settings (dict) : Dictionary containing the settings necessary for calling
-                txblend.forcings.Tide(). See that class for details. Default is to use
-                self.tide_settings, potentially inherited from settings.py, but settings
-                provided in function call are given priority.
-        **Outputs**
-            Saves a forcings.Tide object to self.tides
-        """
-        # If tide_settings was provided in function call, add to settings attribute
-        if tide_settings is not None:
-            self.tide_settings = tide_settings
-        # Above ensures that we always have settings saved that match tides
-
-        # Add new forcings.Tide object using settings
-        self.tides = forcings.Tide(**self.tide_settings, _datadir=self._datadir)
-        return
-
-    def add_winds(self, wind_settings=None):
-        """
-        Function to add winds to a TxBLEND simulation.
-
-        **Inputs**
-            wind_settings (dict) : Dictionary containing the settings necessary for calling
-                txblend.forcings.Wind(). See that class for details. Default is to use
-                self.wind_settings, potentially inherited from settings.py, but settings
-                provided in function call are given priority.
-        **Outputs**
-            Saves a forcings.Wind object to self.winds
-        """
-        # If wind_settings was provided in function call, add to settings attribute
-        if wind_settings is not None:
-            self.wind_settings = wind_settings
-        # Above ensures that we always have settings saved that match winds
-
-        # Add new forcings.Wind object using settings
-        self.winds = forcings.Wind(**self.wind_settings, _datadir=self._datadir)
         return
 
 
