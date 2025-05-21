@@ -169,11 +169,6 @@ class Simulation(IO_GEOM, Visualization, Validation):
         **Outputs**
             Saves all forcings files to disk in relevant data folder.
         """
-        # Download ocean boundary inputs
-        try:
-            HYCOM.get_dataset('ocean', self, overwrite=overwrite)
-        except:
-            print('HYCOM download failed')
         # Download meteorological inputs
         if (self.simulation_mode=='forecast') or ((self.time_now-self.time_end).days<=31):
             try:
@@ -192,6 +187,11 @@ class Simulation(IO_GEOM, Visualization, Validation):
         n,u,_ = self.fluvial.sort_gage_IDs('temp_IDs')
         NOAA.get_dataset('temperature', self, IDs=n, overwrite=overwrite)
         USGS.get_dataset('temperature', self, IDs=u, overwrite=overwrite)
+        # Download ocean boundary inputs
+        try:
+            HYCOM.get_dataset('ocean', self, overwrite=overwrite)
+        except:
+            print('HYCOM download failed')
         return
 
     def preprocess(self, on_disk=True):

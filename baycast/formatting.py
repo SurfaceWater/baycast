@@ -3,6 +3,7 @@
 Script houses the base FixedWidth class for txblend formatting
 """
 import os
+import glob
 import numpy as np
 import xarray as xr
 import shutil
@@ -25,15 +26,16 @@ class IO_GEOM():
         **Inputs**
             None yet
         """
-        self.refresh_param() # Generate a new parameter file
-        self.insert_dates() # ...and add the date information
+        self._refresh_param() # Generate a new parameter file
+        self._insert_dates() # ...and add the date information
+        self._prep_datadir() # Clean out old files in the data directory
         # self._prep_validdir() # prep validation directory
         self.read_gr3() # Load horizontal mesh, coordinates needed for data download
         self.read_vgrid() # Load vertical mesh, needed for BC interpolation
         z = self.compute_zcor() # Compute vertical coordinates
 
     # Input File Manipulation
-    def substitute_text(self, path, search_text, replace_text):
+    def _substitute_text(self, path, search_text, replace_text):
         """
         Load file at path, replace search_text (str) with replace_text (str).
         
@@ -56,30 +58,51 @@ class IO_GEOM():
             file.write(data)
         return
 
-    def refresh_param(self):
-        """Generate new parameter file from param_template"""
+    def _refresh_param(self):
+        """
+        Generate new parameter file from param_template
+        """
         # Initialize and refresh input file
         self.param_file = os.path.join(self._simdir,'param.nml')
-        shutil.copy(self.param_file.replace('.nml','_template.nml'), self.param_file)
+        shutil.copy2(self.param_file.replace('.nml','_template.nml'), self.param_file)
         return
 
-    def insert_dates(self):
+    def _insert_dates(self):
         """
         Function inserts simulation date information into input file.
         Updates flags __STARTYEAR__, __STARTMONTH__, __STARTDAY__, __RNDAY__
         """
-        self.substitute_text(self.param_file, '__STARTYEAR__',
+        # Find each string and replace it with simulation date
+        self._substitute_text(self.param_file, '__STARTYEAR__',
             self.time_start.strftime('%Y'))
-        self.substitute_text(self.param_file, '__STARTMONTH__',
+        self._substitute_text(self.param_file, '__STARTMONTH__',
             self.time_start.strftime('%m').lstrip('0'))
-        self.substitute_text(self.param_file, '__STARTDAY__',
+        self._substitute_text(self.param_file, '__STARTDAY__',
             self.time_start.strftime('%d').lstrip('0'))
-        self.substitute_text(self.param_file, '__RNDAY__',
+        self._substitute_text(self.param_file, '__RNDAY__',
             str(self.duration.days))
         return
 
+    def _prep_datadir(self):
+        """
+        Initialization function to begin the model run with a fresh data directory
+        """
+        forcing_files = []
+        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','OBS','*.csv')))
+        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','GFS','*.nc')))
+        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','NARR','*.nc')))
+        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','HYCOM','*.nc')))
+        
+        # Find each file and try removing it
+        for f in forcing_files:
+            try:
+                os.remove(f)
+            except:
+                pass
+        return
+
     # Geometry
-    def read_gr3(self,variable='bathy'):
+    def read_gr3(self, variable='bathy'):
         """
         Function for reading in horizontal grid from a .gr3 file. Should work for
         any .gr3, but optimized for hgrid.gr3. 
@@ -358,8 +381,13 @@ class IO_GEOM():
 
     def get_bbox(self, buffer=0):
         """
-        Helper function returns the model bounding box, in the format
-        [left, right, bottom, top]
+        Helper function returns the model bounding box.
+        
+        **Inputs**
+            buffer (float) : Optional buffer distance (in degrees) with which
+                to expand the bounding box in all directions
+        **Outputs**
+            Bounding box in the order (left, right, bottom, top), in degrees
         """
         # Determine bounding box including buffer
         left = min(self.x)-buffer
