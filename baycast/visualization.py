@@ -31,7 +31,7 @@ class Visualization():
         self.bound_ulm = [-97.82, -97.1, 26.9, 27.75]
         self.bound_llm = [-97.55, -97.05, 25.9, 26.85]
 
-    def show(self, input_path=None, colorbar=True, loc=None):
+    def show(self, crop=None, colorbar=False, loc='lower right', log=False):
         """
         Function creates a nice-looking plot showing the model bathymetry and mesh,
         good base-map for plotting things like gages/stations. Relies on model
@@ -39,8 +39,7 @@ class Visualization():
         already exist as attributes.
         
         **Optional Inputs**
-            input_path (str) : Path to a TxBLEND input file from which to load
-                geometry information. Defaults to using self.input_template
+            crop (list or None) : Optionally crop the image to the given extent
             colorbar (bool) : Only plots a colorbar if True
             loc (str) : Inset location where to plot a colorbar, for options
                 see docs for mpl_toolkits.axes_grid1.inset_locator.inset_axes()
@@ -48,18 +47,8 @@ class Visualization():
             Creates a nice-looking plot showing model bathymetry and mesh
         """
         import cmocean
-
-        if input_path is None:
-            input_path = getattr(self,'input_template',None)
-        # Make sure all required attributes have been loaded
-        if getattr(self,'bathy',None) is None:
-            self.load_bathy(input_path)
-        if getattr(self,'x',None) is None:
-            self.load_nodes(input_path)
-        if getattr(self,'triang',None) is None:
-            self.load_mesh(input_path)
-        if getattr(self,'boundaries',None) is None:
-            self.compute_boundaries()
+        import warnings # Suppress MaskedArray warning
+        warnings.filterwarnings("ignore", category=UserWarning)
 
         # Generate hillshade using helper function
         shaded = self._hillshade()
@@ -67,28 +56,44 @@ class Visualization():
         # Generate plot
         if len(plt.get_fignums()) < 1:
             # Create new figure axes if none are open
-            fig, ax = plt.subplots(1, 1, figsize=(10, 10), dpi=400)
+            fig, ax = plt.subplots(1, 1, figsize=(15, 15), dpi=300)
         else:
             ax = plt.gca()  # Otherwise grab existing
         
         # Plot bathy
-        bth = ax.tripcolor(self.triang, self.bathy, cmap='cmo.deep_r',
-                            vmax=0, vmin=-50, shading='gouraud')
+        if log is False:
+            bth = ax.tripcolor(self.x, self.y, self.trimesh, self.bathy, cmap='cmo.deep_r',
+                               shading='gouraud', vmin=-25, vmax=0, zorder=2)
+        else:
+            bth = ax.tripcolor(self.x, self.y, self.trimesh, np.log(-1*self.bathy),
+                               cmap='cmo.deep', shading='gouraud', zorder=2)
+        
         # Plot hillshade
-        shd = ax.tripcolor(self.triang, shaded, cmap='Greys',
-                            vmin=150, vmax=240, alpha=0.5, shading='gouraud')
+        if crop is not None and (crop!=self.bound_texas):
+            shd = ax.tripcolor(self.x, self.y, self.trimesh, shaded.data, zorder=3,
+                               vmin=np.nanpercentile(shaded, 10), 
+                               vmax=np.nanpercentile(shaded, 85), 
+                               cmap='Greys', alpha=0.25)
+        else:
+            shd = ax.tripcolor(self.x, self.y, self.trimesh, shaded.data, zorder=3,
+                               cmap='Greys', alpha=0.25)
+
         plt.axis('scaled') # Scale axes equally
         ax.set_facecolor('whitesmoke') # Add subtle background hue
+        if crop is not None:
+            plt.axis(crop)
 
         # Plot model boundaries
-        for bound in self.boundaries:
-            ax.plot(self.x[bound], self.y[bound], '-k', linewidth=0.5, alpha=0.3)
+        for n, bound in enumerate(self.ilbn):
+            if n==0:
+                bound = np.array(bound.tolist() + self.iobn[0].tolist())
+            ax.plot(self.x[bound], self.y[bound], '-k', linewidth=1.5, alpha=0.9, zorder=1)
+            ax.plot([self.x[bound[-1]],self.x[bound[0]]],
+                    [self.y[bound[-1]],self.y[bound[0]]],
+                    '-k', linewidth=1.5, alpha=0.9, zorder=1)
 
         # Generate a small colorbar inset for the bathy
         if colorbar:
-            # Generate a small colorbar inset
-            if loc is None:
-                loc = getattr(self,'legend_loc','lower right')
             self._inset_colorbar(ax, bth, loc)
         return ax
     
@@ -297,7 +302,7 @@ class Visualization():
         self._inset_colorbar(ax, im, loc)
         return ax
 
-    def _inset_colorbar(self, ax, mappable, loc='lower_right'):
+    def _inset_colorbar(self, ax, mappable, loc='lower right'):
         """
         Helper function to add an inset colorbar
         """
