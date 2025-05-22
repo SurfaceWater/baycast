@@ -99,7 +99,7 @@ class Tides():
                 [fid.write('0.0 0.0 0.0 0.0\n') for i in np.arange(self.simulation.nobn)]
             for m,tname in enumerate(self.simulation.tide_names): 
                 fid.write('{}\n'.format(tname.lower()))
-                for k in np.arange(nobn):
+                for k in np.arange(self.simulation.nobn):
                     fid.write('{:8.6f} {:.6f} {:8.6f} {:.6f}\n'.format(*ap[1,m,k],*ap[2,m,k]))
 
         fid.write('1 !temperature relax\n')
@@ -147,7 +147,7 @@ class Tides():
             nodal.append(float(line.strip().split()[1]))
             tear.append(float(line.strip().split()[2]))
 
-        os.system('cd {}; rm tide_fac.in tide_fac.out'.format(tdir))
+        os.system('cd {}; rm tide.in tide_fac.out'.format(tdir))
         
         return nodal, tear
 

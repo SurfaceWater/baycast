@@ -1366,6 +1366,7 @@ class _HYCOM(DataSource):
             {variable}_HYCOM_{date}.nc (NetCDF) : Saves a NetCDF file for each
                 variable (wse, u, v, temp, salinity) for each day of the simulation
         """
+        import time
         basename_raw = 'HYCOM_{var}_{date}.nc'
         filename_raw = os.path.join(self.simulation._parentdir,'data','HYCOM',basename_raw)
         
@@ -1379,15 +1380,22 @@ class _HYCOM(DataSource):
             for var in self.var_names:
                 # Filename for new file
                 filename_var = filename_raw.format(var=var, date=day.strftime('%Y%m%d'))
-                if os.path.exists(filename_var) and ((self.simulation.time_now-day).days>1):
-                    continue # If we already have it, skip download
+                # if os.path.exists(filename_var) and ((self.simulation.time_now-day).days>1):
+                    # continue # If we already have it, skip download
                 # Otherwise, download file from THREDDS
                 url = self._url_constructor(var, day)
-                try:
-                    urllib.request.urlretrieve(url, filename_var)
-                except:
-                    if self.simulation.verbose:
+                for i in range(3):
+                    try:
+                        urllib.request.urlretrieve(url, filename_var)
+                        break
+                    except:
                         print('HYCOM download failed for variable %s on date %s' % (var, day))
+                        print('Trying again in 30 seconds')
+                        time.sleep(10)
+                        continue
+                else:
+                    raise RuntimeError('HYCOM download failed after multiple attempts')
+                        
 
         if self.simulation.verbose:
             print("Oceanography successfully downloaded from HYCOM!")
