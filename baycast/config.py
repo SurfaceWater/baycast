@@ -9,6 +9,7 @@ import os
 _simdir = 'run270b'
 _parentdir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 verbose = False
+save_forcings = True
 
 #----------------------------------------
 # Timekeeping

@@ -53,6 +53,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self._parentdir = config._parentdir
         self._simdir = config._simdir
         self.use_hotbase = config.use_hotbase
+        self.save_forcings = config.save_forcings
         
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():

@@ -28,8 +28,9 @@ class IO_GEOM():
         """
         self._refresh_param() # Generate a new parameter file
         self._insert_dates() # ...and add the date information
-        self._prep_datadir() # Clean out old files in the data directory
-        # self._prep_validdir() # prep validation directory
+        if not self.save_forcings:
+            self._prep_datadir() # Clean out old files in the data directory
+            # self._prep_validdir() # prep validation directory
         self.read_gr3() # Load horizontal mesh, coordinates needed for data download
         self.read_vgrid() # Load vertical mesh, needed for BC interpolation
         z = self.compute_zcor() # Compute vertical coordinates
