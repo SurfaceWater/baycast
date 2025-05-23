@@ -104,8 +104,8 @@ class Tides():
 
         fid.write('1 !temperature relax\n')
         fid.write('1 !salinity relax\n')
-        if self.simulation.SED:
-            fid.write('0.1 !SED nudge\n')
+        # if self.simulation.SED:
+            # fid.write('0.1 !SED nudge\n')
         fid.close()
         return
 
