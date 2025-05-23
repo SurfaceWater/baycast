@@ -1,0 +1,19 @@
+#!/bin/bash
+#----------------------------------------------------
+# Slurm job script for Texas BAYCAST Model 
+#   *** MPI Job in Normal Queue ***
+#----------------------------------------------------
+
+#SBATCH -J testrun                # Job name
+#SBATCH -o testrun_%j.o           # Name of stdout output file
+#SBATCH -e testrun_%j.e           # Name of stderr error file
+#SBATCH -p normal                 # Queue (partition) name
+#SBATCH -N 4                      # Total # of nodes 
+#SBATCH -n 32                     # Total # of mpi tasks
+#SBATCH -t 00:30:00               # Run time (hh:mm:ss)
+#SBATCH --mail-type=all           # Send email at begin and end of job
+#SBATCH -A ADCIRC                 # Project/Allocation name
+#SBATCH --mail-user=kyleawright@utexas.edu
+
+# Launch MPI code and specify # of scribes (default=8)
+ibrun ./pschism_LS6_Intel_EVAP_VL.cad100e5 8
