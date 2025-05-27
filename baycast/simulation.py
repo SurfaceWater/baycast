@@ -100,7 +100,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
                 self.duration = self.time_end - self.time_start
             elif self.duration is not None:
                 # Work out end from duration
-                self.time_end = self.time_start + pd.Timedelta(self.duration)
+                self.duration = pd.Timedelta(self.duration)
+                self.time_end = self.time_start + self.duration
             else:
                 raise Exception('Specifying time_start requires also specifying either time_end or duration')
             # Reset these to None for consistency
@@ -112,7 +113,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
             self.time_end = pd.to_datetime(
                 self.time_end, format='%Y-%m-%d %H:%M:%S', utc=True)
             # Work out end from duration
-            self.time_start = self.time_end - pd.Timedelta(self.duration)
+            self.duration = pd.Timedelta(self.duration)
+            self.time_start = self.time_end - self.duration
             # Reset these to None for consistency
             self.forecast_length = None
             self.hindcast_length = None

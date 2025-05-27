@@ -104,8 +104,8 @@ class Tides():
 
         fid.write('1 !temperature relax\n')
         fid.write('1 !salinity relax\n')
-        if self.simulation.SED:
-            fid.write('0.1 !SED nudge\n')
+        # if self.simulation.SED:
+            # fid.write('0.1 !SED nudge\n')
         fid.close()
         return
 
@@ -272,6 +272,10 @@ class Tides():
                 api.append(apii)
             ap.append(api)
         ap = np.array(ap).transpose([1,0,3,2])
+        
+        # Fill the velocity NaNs next to the shoreline with the nearest value
+        ap[1:,:,0,:] = ap[1:,:,1,:] # Near Rio Grande
+        ap[1:,:,-1,:] = ap[1:,:,-2,:] # Near Florida
         return ap
 
 class Ocean():
@@ -750,7 +754,7 @@ class Meteorology():
         met_rad = self._reformat_rad_gfs(met, lat, lon, base_date)
 
         # Save to data folder
-        basename = 'sflux_{type}_{pri}.00.nc'
+        basename = 'sflux_{type}_{pri}.01.nc'
         filename = os.path.join(self.simulation._parentdir,'data','GFS',basename)
 
         met_air.to_netcdf(filename.format(
@@ -1019,7 +1023,7 @@ class Meteorology():
         files_stmp = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_stmp*.nc'))
         files_spfh = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_spfh*.nc'))
 
-        basename = 'sflux_air_{pri}.0{n}.nc'
+        basename = 'sflux_air_{pri}.000{n}.nc'
         filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
 
         for n in range(len(files_uwind)):
@@ -1135,7 +1139,7 @@ class Meteorology():
                 'license': 'Freely Distributed'
             }
 
-            met_air.to_netcdf(filename.format(n=n,pri=config.met_priority_NARR), unlimited_dims='time')
+            met_air.to_netcdf(filename.format(n=n+1,pri=config.met_priority_NARR), unlimited_dims='time')
         return
 
     def _reformat_prc_narr(self):
@@ -1145,7 +1149,7 @@ class Meteorology():
         """
         files_prate = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_prate*.nc'))
 
-        basename = 'sflux_prc_{pri}.0{n}.nc'
+        basename = 'sflux_prc_{pri}.000{n}.nc'
         filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
 
         for n in range(len(files_prate)):
@@ -1214,7 +1218,7 @@ class Meteorology():
                 'license': 'Freely Distributed'
             }
 
-            met_prc.to_netcdf(filename.format(n=n, pri=config.met_priority_NARR), unlimited_dims='time')
+            met_prc.to_netcdf(filename.format(n=n+1, pri=config.met_priority_NARR), unlimited_dims='time')
         return
 
     def _reformat_rad_narr(self):
@@ -1225,7 +1229,7 @@ class Meteorology():
         files_dlwrf = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_dlwrf*.nc'))
         files_dswrf = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_dswrf*.nc'))
 
-        basename = 'sflux_rad_{pri}.0{n}.nc'
+        basename = 'sflux_rad_{pri}.000{n}.nc'
         filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
 
         for n in range(len(files_dlwrf)):
@@ -1305,7 +1309,7 @@ class Meteorology():
                 'license': 'Freely Distributed'
             }
 
-            met_rad.to_netcdf(filename.format(n=n,pri=config.met_priority_NARR), unlimited_dims='time')
+            met_rad.to_netcdf(filename.format(n=n+1,pri=config.met_priority_NARR), unlimited_dims='time')
         return
 
 class Fluvial():
@@ -1345,6 +1349,7 @@ class Fluvial():
             temps = self.build_forecast(temps)
         # Final gap-filling
         flows = flows.ffill().bfill()
+        flows[flows<0] = 0 # Testing to see if this solves nsinks issue
         temps = temps.ffill().bfill()
 
         # Reshape temps to add salinity=0 everywhere
@@ -1364,6 +1369,7 @@ class Fluvial():
                 'source_elem' : (['nsources'], np.array(ele, dtype=int)+1),
                 'vsource' : (['time_vsource','nsources'], flows.to_numpy()),
                 'msource' : (['time_msource','ntracers','nsources'], msource),
+                'vsink' : (['time_vsink','nsinks'], np.array([]).reshape(0,0)), # adds empty dimensions
                 'time_step_msource' : (['one'], np.array([86400.])),
                 'time_step_vsource' : (['one'], np.array([86400.])),
                 'time_step_vsink' : (['one'], np.array([86400.])) # Do we need this?
@@ -1402,8 +1408,8 @@ class Fluvial():
         xrds['time_step_msource'].attrs = {'long_name': 'time step in seconds'}
         xrds.attrs = {
             'file_format' : 'NETCDF4',
-            'dimname' : list(xrds.dims)+['nsinks','time_vsink'],
-            'dims' : [xrds.dims[d] for d in xrds.dims]+[0,0],
+            'dimname' : list(xrds.dims),
+            'dims' : [xrds.dims[d] for d in xrds.dims],
             'vars' : list(xrds.data_vars),
             'title': 'SCHISM boundary condition file',
             'intitution': 'Texas Water Development Board',
@@ -1418,7 +1424,7 @@ class Fluvial():
             'license': 'Freely Distributed'
         }
         # Save to disk in relevant folder
-        xrds.to_netcdf(os.path.join(self.simulation._simdir,'source.nc'))
+        xrds.to_netcdf(os.path.join(self.simulation._simdir,'source.nc'), unlimited_dims=['nsinks','time_vsink'])
         return
 
     def sort_gage_IDs(self, key='gage_IDs'):

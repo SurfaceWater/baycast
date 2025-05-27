@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 import datetime as dt
+import time
 import os
 import glob
 import requests
@@ -80,7 +81,8 @@ class DataSource():
                 output = self._get_temp(**kwargs)
                 return output
             else:
-                raise TypeError("Variable type not recognized")
+                # If none of the above were specified, last resort is to just try:
+                output = self._get_var(variable, **kwargs)
         except:
             raise TypeError("Variable type does not appear to be available from this data source")
         return
@@ -1210,14 +1212,40 @@ class _NARR(DataSource):
         # Initialize DataSource
         super().__init__(simulation)
 
-    def _get_met(self,
-                 **kwargs):
+    def _get_met(self, **kwargs):
         """
         Download NARR meteorological reanalysis corresponding to the dates
         of a simulation.
 
         **Inputs**
             None expected. Data is saved by default, no outputs are returned.
+        **Outputs**
+            sflux_air_3.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing wind velocity, pressure, specific humidity, and
+                temperature.
+            sflux_prc_3.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing precipitation.
+            sflux_rad_3.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing downward shortwave and longwave radiation.
+        """
+        from concurrent.futures import ThreadPoolExecutor
+
+        # Use ThreadPoolExecutor to parallelize across variables
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            executor.map(self._get_var, self.var_names)
+
+        if self.simulation.verbose:
+            print("Winds successfully downloaded from NARR!")
+        # save is by default true, output is disabled
+        return
+
+    def _get_var(self, var, **kwargs):
+        """
+        Download NARR meteorological reanalysis variable corresponding to the dates
+        of a simulation.
+
+        **Inputs**
+            var (str) : Variable to be requested (iterated over self.var_names)
         **Outputs**
             sflux_air_3.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
                 containing wind velocity, pressure, specific humidity, and
@@ -1257,8 +1285,8 @@ class _NARR(DataSource):
             # Make into a list of (begin,end) tuples
             date_requests = [(dti[n-1], dti[n]) for n in range(1,len(dti))]
 
-        for var in self.var_names:
-            for n, date_range in enumerate(date_requests):
+        for n, date_range in enumerate(date_requests):
+            for i in range(3):
                 try:
                     # Download file from THREDDS
                     filename_var = filename_raw.format(var=var,
@@ -1266,8 +1294,14 @@ class _NARR(DataSource):
                         last=date_range[1][:10].replace('-',''))
                     url = self._url_constructor(self.var_names[var], date_range)
                     urllib.request.urlretrieve(url, filename_var)
+                    break
                 except:
                     print('NARR download failed for variable %s and date range %s' % (var, date_range))
+                    print('Trying again in 30 seconds')
+                    time.sleep(30)
+                    continue
+            else:
+                raise RuntimeError('NARR download failed after multiple attempts')
 
         if self.simulation.verbose:
             print("Winds successfully downloaded from NARR!")
@@ -1354,11 +1388,11 @@ class _HYCOM(DataSource):
         # Initialize DataSource
         super().__init__(simulation)
 
-    def _get_ocean(self,
-                   **kwargs):
+    def _get_ocean(self, **kwargs):
         """
         Download HYCOM oceanographic model outputs corresponding to the dates
-        of a simulation.
+        of a simulation. Wrapper for _get_var that distributes requests across
+        multiple threads.
 
         **Inputs**
             None expected. Data is saved by default, no outputs are returned.
@@ -1366,7 +1400,27 @@ class _HYCOM(DataSource):
             {variable}_HYCOM_{date}.nc (NetCDF) : Saves a NetCDF file for each
                 variable (wse, u, v, temp, salinity) for each day of the simulation
         """
-        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        # Use ThreadPoolExecutor to parallelize across variables
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            executor.map(self._get_var, self.var_names)
+
+        if self.simulation.verbose:
+            print("Oceanography successfully downloaded from HYCOM!")
+        # save is by default true, output is disabled
+        return
+
+    def _get_var(self, var, **kwargs):
+        """
+        Helper function to request datasets in parallel across multiple threads
+        
+        **Inputs**  
+            var (str) : The variable to be requested (iterable of self.var_names)
+        **Outputs**
+            {variable}_HYCOM_{date}.nc (NetCDF) : Saves a NetCDF file for specified
+                variable (wse, u, v, temp, salinity) for each day of the simulation
+        """
         basename_raw = 'HYCOM_{var}_{date}.nc'
         filename_raw = os.path.join(self.simulation._parentdir,'data','HYCOM',basename_raw)
         
@@ -1377,29 +1431,23 @@ class _HYCOM(DataSource):
         days = self._initialize_datetime_df(begin_date, end_date, freq="1D")
         
         for day in days.index:
-            for var in self.var_names:
-                # Filename for new file
-                filename_var = filename_raw.format(var=var, date=day.strftime('%Y%m%d'))
-                # if os.path.exists(filename_var) and ((self.simulation.time_now-day).days>1):
-                    # continue # If we already have it, skip download
-                # Otherwise, download file from THREDDS
-                url = self._url_constructor(var, day)
-                for i in range(3):
-                    try:
-                        urllib.request.urlretrieve(url, filename_var)
-                        break
-                    except:
-                        print('HYCOM download failed for variable %s on date %s' % (var, day))
-                        print('Trying again in 30 seconds')
-                        time.sleep(10)
-                        continue
-                else:
-                    raise RuntimeError('HYCOM download failed after multiple attempts')
-                        
-
-        if self.simulation.verbose:
-            print("Oceanography successfully downloaded from HYCOM!")
-        # save is by default true, output is disabled
+            # Filename for new file
+            filename_var = filename_raw.format(var=var, date=day.strftime('%Y%m%d'))
+            # if os.path.exists(filename_var) and ((self.simulation.time_now-day).days>1):
+                # continue # If we already have it, skip download
+            # Otherwise, download file from THREDDS
+            url = self._url_constructor(var, day)
+            for i in range(3):
+                try:
+                    urllib.request.urlretrieve(url, filename_var)
+                    break
+                except:
+                    print('HYCOM download failed for variable %s on date %s' % (var, day))
+                    print('Trying again in 30 seconds')
+                    time.sleep(30)
+                    continue
+            else:
+                raise RuntimeError('HYCOM download failed after multiple attempts')
         return
 
     def _url_constructor(self, variable, date):
