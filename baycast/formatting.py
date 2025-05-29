@@ -380,6 +380,59 @@ class IO_GEOM():
         
         return value_elem.transpose(idm)
 
+    def subset_mesh(self, left=None, right=None, bottom=None, top=None, bbox=None, in_subset=None):
+        """
+        Function for cropping the mesh into a subset region of the domain. Region can be
+        specified using either the coordinates of a bounding box (individually or combined) or
+        by supplying a boolean array indicating which nodes in the original mesh are 'inside'
+        the subset mesh (which can allow for cropping to arbitrary shapes).
+        
+        **Inputs**
+            left, right, bottom, top (float) : Degree coordinates defining the bounding box,
+                in longitude/latitude.
+            bbox (list) : A list containing the same variables as [left, right, bottom, top].
+            in_subset (array) : A boolean or binary array indicating which nodes are 'inside'
+                of the subset mesh. Array length = number of nodes (used to index x,y).
+        **Outputs**
+            Longitude (x) coordinates of the subset mesh.
+            Latitude (y) coodinates of the subset mesh.
+            Connectivity array of the subset mesh.
+            Old indices of each node in the subset mesh, which can be used as an index to map
+                other variables from the full-size model domain to the subset mesh.
+        """
+        # If working from a bbox, create index array
+        if bbox is not None:
+            (left, right, bottom, top) = bbox
+        if left is not None:
+            in_subset = np.ones_like(self.x, dtype=int)==1
+            in_subset[self.x < left] = False
+            in_subset[self.x > right] = False
+            in_subset[self.y < bottom] = False
+            in_subset[self.y > top] = False
+        else:
+            # Otherwise, assume it has already been specified
+            in_subset = np.array(in_subset, dtype=bool)
+        
+        # Find coordinates of the nodes inside of the subset
+        x_sub = self.x[in_subset]
+        y_sub = self.y[in_subset]
+        indices = np.array([i for i, value in enumerate(in_subset) if in_subset[i]], dtype=int)
+        
+        # Loop through old mesh and keep all triangles that are strictly inside the subset
+        mesh_sub = []
+        for n, row in enumerate(self.trimesh):
+            if np.all(np.isin(row, indices)):
+                mesh_sub.append(row.tolist())
+        mesh_sub = np.array(mesh_sub)
+
+        # Reindex the subset mesh to the new, valid indices of the subset
+        old_index = np.arange(len(in_subset), dtype=int)[in_subset]
+        new_index = np.cumsum(in_subset)-1
+        for i in range(len(in_subset)):
+            mesh_sub[mesh_sub==i] = new_index[i]
+
+        return x_sub, y_sub, mesh_sub, old_index
+
     def get_bbox(self, buffer=0):
         """
         Helper function returns the model bounding box.
