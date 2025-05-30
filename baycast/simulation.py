@@ -27,19 +27,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         Initializes a SCHISM model setup. When setting attributes, the order 
         of importance is kwargs > local settings > global config
         
-        **Acceptable Keyword Arguments**
-            hindcast_length (str)
-            forecast_length (str)
-            time_start (str)
-            duration (str)
-            verbose (bool)
-            _parentdir (str)
-            _simdir (str)
-            datum (str)
-            prefer_filtered_Q (bool)
-            tide_settings (dict)
-            wind_settings (dict)
-            inflow_settings (list of dict)
+        See config.py file for list of acceptable kwargs
         """
         # First, set defaults from config (might be overwritten by local settings or kwargs)
         self.hindcast_length = config.hindcast_length
@@ -47,6 +35,11 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.time_start = config.time_start
         self.time_end = config.time_end
         self.duration = config.duration
+        self.timestep = config.timestep
+        self.nspool = config.nspool
+        self.ihfskip = config.ihfskip
+        self.write_hotstart = config.write_hotstart
+        self.nhot_write = config.nhot_write
         self.tide_names = config.tide_names
         self.inflow_settings = config.inflow_settings
         self.verbose = config.verbose

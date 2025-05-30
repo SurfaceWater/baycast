@@ -21,13 +21,10 @@ class IO_GEOM():
     """
     def __init__(self):
         """
-        Initializes a SCHISM object
-        
-        **Inputs**
-            None yet
+        Initializes an IO_GEOM object
         """
         self._refresh_param() # Generate a new parameter file
-        self._insert_dates() # ...and add the date information
+        self._insert_param() # ...and add the settings information
         if not self.save_forcings:
             self._prep_datadir() # Clean out old files in the data directory
             # self._prep_validdir() # prep validation directory
@@ -68,7 +65,7 @@ class IO_GEOM():
         shutil.copy2(self.param_file.replace('.nml','_template.nml'), self.param_file)
         return
 
-    def _insert_dates(self):
+    def _insert_param(self):
         """
         Function inserts simulation date information into input file.
         Updates flags __STARTYEAR__, __STARTMONTH__, __STARTDAY__, __RNDAY__
@@ -82,6 +79,16 @@ class IO_GEOM():
             self.time_start.strftime('%d').lstrip('0'))
         self._substitute_text(self.param_file, '__RNDAY__',
             str(self.duration.days))
+        self._substitute_text(self.param_file, '__DT__',
+            str(self.timestep))
+        self._substitute_text(self.param_file, '__NSPOOL__',
+            str(self.nspool))
+        self._substitute_text(self.param_file, '__IHFSKIP__',
+            str(self.ihfskip))
+        self._substitute_text(self.param_file, '__NHOT__',
+            str(int(self.write_hotstart)))
+        self._substitute_text(self.param_file, '__NHOTWRITE__',
+            str(self.nhot_write))
         return
 
     def _prep_datadir(self):
