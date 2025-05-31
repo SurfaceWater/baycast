@@ -1384,6 +1384,14 @@ class _HYCOM(DataSource):
             'temp' : 'water_temp',
             'salinity' : 'salinity'
         }
+        
+        self.time_names = {
+            'wse' : 'time_1hr',
+            'u' : 'time_3hr',
+            'v' : 'time_3hr',
+            'temp' : 'time_3hr',
+            'salinity' : 'time_3hr'
+        }
 
         # Initialize DataSource
         super().__init__(simulation)
@@ -1421,7 +1429,7 @@ class _HYCOM(DataSource):
             {variable}_HYCOM_{date}.nc (NetCDF) : Saves a NetCDF file for specified
                 variable (wse, u, v, temp, salinity) for each day of the simulation
         """
-        basename_raw = 'HYCOM_{var}_{date}.nc'
+        basename_raw = 'HYCOM_{var}_{date}_r.nc'
         filename_raw = os.path.join(self.simulation._parentdir,'data','HYCOM',basename_raw)
         
         # Figure out date range for which we want data, add 1-day buffer
@@ -1448,6 +1456,13 @@ class _HYCOM(DataSource):
                     continue
             else:
                 raise RuntimeError('HYCOM download failed after multiple attempts')
+            # Fix time-axis name to be consistent across downloads
+            with xr.open_dataset(filename_var) as xrds:
+                time_name = xrds[self.var_names[var]].dims[0]
+                xrds = xrds.rename_dims({time_name : self.time_names[var]}
+                          ).rename_vars({time_name : self.time_names[var]})
+                xrds.to_netcdf(filename_var.replace('_r.nc','.nc'))
+            os.remove(filename_var)
         return
 
     def _url_constructor(self, variable, date):
