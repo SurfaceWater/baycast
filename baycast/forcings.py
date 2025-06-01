@@ -313,8 +313,8 @@ class Ocean():
         vars_hycom = ['surf_el','water_temp','salinity',['water_u','water_v'],'water_temp','salinity'] # variable names in hycom
         vars_schism = ['elev','temp','salt',['u','v'],'temp','salt'] # variable names in schism
 
-        hdir = os.path.join(self.simulation._parentdir,'data','HYCOM')
-        hycom_files = [os.path.join(hdir,f) for f in os.listdir(hdir)]
+        hdir = os.path.join(self.simulation._parentdir,'data','HYCOM','*.nc')
+        hycom_files = glob.glob(hdir)
 
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_start
@@ -754,7 +754,7 @@ class Meteorology():
         met_rad = self._reformat_rad_gfs(met, lat, lon, base_date)
 
         # Save to data folder
-        basename = 'sflux_{type}_{pri}.01.nc'
+        basename = 'sflux_{type}_{pri}.0001.nc'
         filename = os.path.join(self.simulation._parentdir,'data','GFS',basename)
 
         met_air.to_netcdf(filename.format(
