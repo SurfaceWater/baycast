@@ -9,11 +9,17 @@
 #SBATCH -e testrun_%j.e           # Name of stderr error file
 #SBATCH -p normal                 # Queue (partition) name
 #SBATCH -N 1                      # Total # of nodes 
-#SBATCH -n 48                     # Total # of mpi tasks
-#SBATCH -t 00:30:00               # Run time (hh:mm:ss)
+#SBATCH -n 112                    # Total # of mpi tasks
+#SBATCH -t 02:00:00               # Run time (hh:mm:ss)
 #SBATCH --mail-type=all           # Send email at begin and end of job
 #SBATCH -A ADCIRC                 # Project/Allocation name
 #SBATCH --mail-user=kyleawright@utexas.edu
 
+# Setup model
+conda activate spill
+python sim_forecast.py    
+
 # Launch MPI code and specify # of scribes (default=8)
 ibrun ./pschism_LS6_Intel_EVAP_VL.cad100e5 8
+
+mv testrun* outputs
