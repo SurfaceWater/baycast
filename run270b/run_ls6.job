@@ -16,8 +16,10 @@
 #SBATCH --mail-user=kyleawright@utexas.edu
 
 # Setup model
+cd ..
 conda activate spill
 python sim_forecast.py    
+cd run270b
 
 # Launch MPI code and specify # of scribes (default=8)
 ibrun ./pschism_LS6_Intel_EVAP_VL.cad100e5 8
