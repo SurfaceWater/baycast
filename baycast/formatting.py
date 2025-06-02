@@ -109,7 +109,7 @@ class IO_GEOM():
         """
         Helper function to delete the sflux files from a previous run
         """
-        sflux_files = glob.glob(os.path.join(self._simdir,'sflux','sflux*.nc')))
+        sflux_files = glob.glob(os.path.join(self._simdir,'sflux','sflux*.nc'))
         # Find each file and try removing it
         for f in sflux_files:
             try:
