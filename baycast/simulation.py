@@ -45,8 +45,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.verbose = config.verbose
         self._parentdir = config._parentdir
         self._simdir = config._simdir
+        self.hotstart_from_HYCOM = config.hotstart_from_HYCOM
         self.use_hotbase = config.use_hotbase
-        self.save_forcings = config.save_forcings
         
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
@@ -203,7 +203,6 @@ class Simulation(IO_GEOM, Visualization, Validation):
         forces = [
             self.tides,
             self.ocean,
-            self.hotstart,
             self.fluvial,
             self.meteorology
         ]
@@ -213,6 +212,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
             except Exception as ec:
                 print ('Failed to generate %s forcing with following error:' % str(force))
                 print(ec)
+        if self.hotstart_from_HYCOM:
+            self.hotstart.generate()
         return
 
     def run(self):
@@ -244,20 +245,20 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         Calling this function with input of False will not modify anything on disk.
         """
-        # Load model geometry info
-        
+        # Merge hotstart files
+        self._outdir = os.path.join(sim._parentdir,'outputs',self.time_now.strftime('%Y%m%d'))
+        self.hotstart.merge_hotstart_files(self._outdir)
         
         # Handle outputs
         
-        
-        validation_path = os.path.join(self._validation_dir, 'statistics_%s.csv' % (
-            self.time_now.strftime('%Y%m%d')))
-        self.stats = Stats(validation_path)
+        # validation_path = os.path.join(self._validation_dir, 'statistics_%s.csv' % (
+            # self.time_now.strftime('%Y%m%d')))
+        # self.stats = Stats(validation_path)
         
         # Optionally update files on disk
-        if on_disk:
-            self.output_to_netcdf()
-            self.backup_files()
+        # if on_disk:
+            # self.output_to_netcdf()
+            # self.backup_files()
         return
 
     def validate(self, **kwargs):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-Script prepares TEXAS BAYCAST simulation
+Script post-processes TEXAS BAYCAST simulation
 """
 import os
 import sys
@@ -8,23 +8,14 @@ sys.path.append(os.path.dirname(os.path.realpath(__file__)))
 import baycast
 
 #------------------------------------------------------------------------------
-# Initialize simulation objects for all five systems, store in a list
+# Initialize simulation object
 #------------------------------------------------------------------------------
 sim = baycast.Simulation()
 
 #------------------------------------------------------------------------------
-# Download all forcings
-#------------------------------------------------------------------------------
-sim.get_forcings()
-
-#------------------------------------------------------------------------------
-# Prepare model
-#------------------------------------------------------------------------------
-sim.preprocess()
-
-#------------------------------------------------------------------------------
 # Backup outputs
 #------------------------------------------------------------------------------
+sim.postprocess()
 
 #------------------------------------------------------------------------------
 # Validate model
