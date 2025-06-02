@@ -1766,3 +1766,99 @@ class Hotstart():
 
         return elem_local, elem_global, node_local, node_global, side_local, side_global
 
+    def merge_hotstart_files(self, folder, delete_old=True):
+        """
+        Merge the partitioned hotstart files from a previous run in a specified folder
+        """
+        # Determine number of independent hotstart timesteps
+        files = glob.glob(os.path.join(folder,'hotstart_0*_*.nc'))
+        tsteps = list(set([f.split('_')[-1][:-3] for f in files]))
+        # Grab files for mapping local partitions to global indices
+        l2g_files = glob.glob(os.path.join(folder,'local_to_global_*'))
+
+        for tstep in tsteps:
+            # Hotstart files at that timestep
+            hot_files_tstep = glob.glob(os.path.join(folder,'hotstart_*_{}.nc'.format(tstep)))
+
+            # Create empty NetCDF
+            xrds = xr.Dataset(
+                data_vars = {
+                    'time' : (['one'], np.array([0], dtype=float)),
+                    'iths' : (['one'], np.array([0], dtype=int)),
+                    'ifile' : (['one'], np.array([1], dtype=int)),
+                    'nsteps_from_cold' : (['one'], np.array([0], dtype=int)),
+                    'idry_e' : (['elem'], np.zeros(self.simulation.ne, dtype=int)),
+                    'idry_s' : (['side'], np.zeros(self.simulation.ns, dtype=int)),
+                    'idry' : (['node'], np.zeros(self.simulation.nn, dtype=int)),
+                    'eta2' : (['node'], np.zeros(self.simulation.nn)),
+                    'cumsum_eta' : (['node'], np.zeros(self.simulation.nn)),
+                    'we' : (['elem','nVert'], np.zeros([self.simulation.ne,self.simulation.nvrt])),
+                    'su2' : (['side','nVert'], np.zeros([self.simulation.ns,self.simulation.nvrt])),
+                    'sv2' : (['side','nVert'], np.zeros([self.simulation.ns,self.simulation.nvrt])),
+                    'q2' : (['node','nVert'], np.zeros([self.simulation.nn,self.simulation.nvrt])),
+                    'xl' : (['node','nVert'], np.zeros([self.simulation.nn,self.simulation.nvrt])),
+                    'dfv' : (['node','nVert'], np.zeros([self.simulation.nn,self.simulation.nvrt])),
+                    'dfh' : (['node','nVert'], np.zeros([self.simulation.nn,self.simulation.nvrt])),
+                    'dfq1' : (['node','nVert'], np.zeros([self.simulation.nn,self.simulation.nvrt])),
+                    'dfq2' : (['node','nVert'], np.zeros([self.simulation.nn,self.simulation.nvrt])),
+                    'tr_el' : (['elem','nVert','ntracers'], np.zeros([self.simulation.ne,self.simulation.nvrt,2])),
+                    'tr_nd' : (['node','nVert','ntracers'], np.zeros([self.simulation.nn,self.simulation.nvrt,2])),
+                    'tr_nd0' : (['node','nVert','ntracers'], np.zeros([self.simulation.nn,self.simulation.nvrt,2]))
+                }
+            )
+
+            # Add some attributes
+            for dv in xrds.data_vars:
+                xrds[dv].attrs = {'dimnname' : list(xrds[dv].dims)}
+            xrds.attrs = {
+                'file_format' : 'NETCDF4',
+                'dimname' : list(xrds.dims),
+                'dims' : [xrds.dims[d] for d in xrds.dims],
+                'vars' : list(xrds.data_vars),
+                'title': 'SCHISM hotstart file',
+                'intitution': 'Texas Water Development Board',
+                'source': 'SCHISM',
+                'creator_name': 'Kyle Wright',
+                'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                'Conventions': 'Not CF Compliant',
+                'summary': 'hotstart file for initializing TWDB SCHISM model',
+                'history': 'Data saved from previous model run',
+                'references': 'https://schism-dev.github.io/schism/master/index.html',
+                'keywords': 'SCHISM, hydrodynamic model, coastal, estuary, Texas',
+                'license': 'Freely Distributed'
+            }
+            
+            # Loop through individual files and fill global file with local partition data
+            for nproc in range(len(hot_files_tstep)):
+                # Mapping from local to global:
+                fname = l2g_files[nproc]
+                elem_loc, elem_glob, node_loc, node_glob, side_loc, side_glob = self.read_local_to_global(fname)
+                # Load local file:
+                hot_file = xr.open_dataset(hot_files_tstep[nproc])
+
+                if nproc == 0:
+                    # Update single-valued variables once
+                    for key in ['time','ifile','nsteps_from_cold']:
+                        xrds[key] = hot_file[key]
+                    xrds['iths'] = hot_file['it']
+
+                # Update element-centered data
+                for key in ['idry_e','we','tr_el']:
+                    xrds[key][elem_glob] = hot_file[key][elem_loc]
+
+                # Update node-centered data
+                for key in ['idry','eta2','cumsum_eta','q2','xl','dfv','dfh','dfq1','dfq2','tr_nd','tr_nd0']:
+                    xrds[key][node_glob] = hot_file[key][node_loc]
+
+                # Update side-centered data
+                for key in ['idry_s','su2','sv2']:
+                    xrds[key][side_glob] = hot_file[key][side_loc]
+
+            # Save result in folder
+            nhot = int(int(tstep)*self.simulation.timestep/86400)
+            xrds.to_netcdf(os.path.join(folder,'hotstart_{}.nc'.format(nhot)))
+            del xrds, hot_file
+            # Optionally delete the individual partitions
+            if delete_old:
+                [os.remove(f) for f in hot_files_tstep]
+        return
