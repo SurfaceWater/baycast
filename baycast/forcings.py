@@ -1733,3 +1733,36 @@ class Hotstart():
         xrds['tr_nd0'] = xrds['tr_nd']
 
         return xrds
+
+    def read_local_to_global(fname):
+        """
+        For a given local_to_global file (full path given in fname), read local to global mapping
+        """
+        # Read source file and break into lines
+        fid = open(fname,'r')
+        lines = fid.readlines()
+        fid.close()
+
+        # Get element mapping
+        n = 2 # Helper index
+        nResident_elem = int(lines[n].split()[0])
+        elem_local, elem_global = np.array(
+            [i.split() for i in lines[n+1:(n+1+nResident_elem)]]
+        ).astype('int').T - 1
+
+        # Get node mapping
+        n += nResident_elem+1 # Adjust index
+        nResident_node = int(lines[n].split()[0])
+        node_local, node_global = np.array(
+            [i.split() for i in lines[n+1:(n+1+nResident_node)]]
+        ).astype('int').T - 1
+
+        # Get side mapping
+        n += nResident_node+1 # Adjust index
+        nResident_side = int(lines[n].split()[0])
+        side_local, side_global = np.array(
+            [i.split() for i in lines[n+1:(n+1+nResident_side)]]
+        ).astype('int').T - 1
+
+        return elem_local, elem_global, node_local, node_global, side_local, side_global
+
