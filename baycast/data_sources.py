@@ -1441,7 +1441,7 @@ class _HYCOM(DataSource):
         for day in days.index:
             # Filename for new file
             filename_var = filename_raw.format(var=var, date=day.strftime('%Y%m%d'))
-            if os.path.exists(filename_var) and ((self.simulation.time_now-day).days>1):
+            if os.path.exists(filename_var.replace('_r.nc','.nc')) and ((self.simulation.time_now-day).days>1):
                 continue # If we already have it, skip download
             # Otherwise, download file from THREDDS
             url = self._url_constructor(var, day)

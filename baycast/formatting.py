@@ -130,7 +130,7 @@ class IO_GEOM():
             self._clear_sflux() # Delete old sflux
         
         # Create new outputs folder
-        os.mkdir(os.path.join(self._simdir,'outputs'))
+        os.makedirs(os.path.join(self._simdir,'outputs'), exist_ok=True)
         return
 
     # Geometry
