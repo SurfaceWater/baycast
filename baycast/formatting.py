@@ -23,11 +23,6 @@ class IO_GEOM():
         """
         Initializes an IO_GEOM object
         """
-        self._refresh_param() # Generate a new parameter file
-        self._insert_param() # ...and add the settings information
-        if not self.save_forcings:
-            self._prep_datadir() # Clean out old files in the data directory
-            # self._prep_validdir() # prep validation directory
         self.read_gr3() # Load horizontal mesh, coordinates needed for data download
         self.read_vgrid() # Load vertical mesh, needed for BC interpolation
         z = self.compute_zcor() # Compute vertical coordinates
@@ -91,15 +86,16 @@ class IO_GEOM():
             str(self.nhot_write))
         return
 
-    def _prep_datadir(self):
+    def _clear_forcings(self):
         """
-        Initialization function to begin the model run with a fresh data directory
+        Helper function to empty the data directories of old data
         """
+        # Delete forcings
         forcing_files = []
         forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','OBS','*.csv')))
         forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','GFS','*.nc')))
         forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','NARR','*.nc')))
-        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','HYCOM','*.nc')))
+        # forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','HYCOM','*.nc')))
         
         # Find each file and try removing it
         for f in forcing_files:
@@ -107,6 +103,34 @@ class IO_GEOM():
                 os.remove(f)
             except:
                 pass
+        return
+
+    def _clear_sflux(self):
+        """
+        Helper function to delete the sflux files from a previous run
+        """
+        sflux_files = glob.glob(os.path.join(self._simdir,'sflux','sflux*.nc'))
+        # Find each file and try removing it
+        for f in sflux_files:
+            try:
+                os.remove(f)
+            except:
+                pass
+        return
+
+    def initialize_dir(self, clear_forcings=True):
+        """
+        Initialization function to begin the model run with a fresh data directory
+        """
+        self._refresh_param() # Generate a new parameter file
+        self._insert_param() # ...and add the settings information
+        
+        if clear_forcings:
+            self._clear_forcings() # Delete old forcings
+            self._clear_sflux() # Delete old sflux
+        
+        # Create new outputs folder
+        os.makedirs(os.path.join(self._simdir,'outputs'), exist_ok=True)
         return
 
     # Geometry
