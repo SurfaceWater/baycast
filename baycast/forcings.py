@@ -1734,6 +1734,7 @@ class Hotstart():
 
         return xrds
 
+    @staticmethod
     def read_local_to_global(fname):
         """
         For a given local_to_global file (full path given in fname), read local to global mapping
