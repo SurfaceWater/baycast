@@ -1775,11 +1775,11 @@ class Hotstart():
         files = glob.glob(os.path.join(folder,'hotstart_0*_*.nc'))
         tsteps = list(set([f.split('_')[-1][:-3] for f in files]))
         # Grab files for mapping local partitions to global indices
-        l2g_files = glob.glob(os.path.join(folder,'local_to_global_*'))
+        l2g_files = sorted(glob.glob(os.path.join(folder,'local_to_global_*')))
 
         for tstep in tsteps:
             # Hotstart files at that timestep
-            hot_files_tstep = glob.glob(os.path.join(folder,'hotstart_*_{}.nc'.format(tstep)))
+            hot_files_tstep = sorted(glob.glob(os.path.join(folder,'hotstart_*_{}.nc'.format(tstep))))
 
             # Create empty NetCDF
             xrds = xr.Dataset(

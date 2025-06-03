@@ -247,7 +247,10 @@ class Simulation(IO_GEOM, Visualization, Validation):
         """
         # Merge hotstart files
         self._outdir = os.path.join(self._parentdir,'outputs',self.time_now.strftime('%Y%m%d'))
-        self.hotstart.merge_hotstart_files(self._outdir)
+        try:
+            self.hotstart.merge_hotstart_files(self._outdir)
+        except:
+            print('Failed to merge hotstart outputs')
         
         # Handle outputs
         
