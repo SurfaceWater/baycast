@@ -246,7 +246,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         Calling this function with input of False will not modify anything on disk.
         """
         # Merge hotstart files
-        self._outdir = os.path.join(sim._parentdir,'outputs',self.time_now.strftime('%Y%m%d'))
+        self._outdir = os.path.join(self._parentdir,'outputs',self.time_now.strftime('%Y%m%d'))
         self.hotstart.merge_hotstart_files(self._outdir)
         
         # Handle outputs
