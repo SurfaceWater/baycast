@@ -741,7 +741,7 @@ class IO_GEOM():
         """
         Function for reformatting SCHISM outputs for the hydrodynamic 2D surface product.
         Product contains water velocity surface layers, water surface and bathymetric
-        elevations, node coordinates, and a pseudo-triangular mesh_3 for plotting.
+        elevations, node coordinates, and a pseudo-triangular mesh topology (nv) for plotting.
 
         Filename format: hydro_2D_surf_YYYYmmdd.nc
 
@@ -806,7 +806,7 @@ class IO_GEOM():
                     'wse' : (['time','node'], wse['elevation'].values[inday_idx,:]),
                     'bathy' : (['node'], self.bathy.astype(np.float32)),
                     'bnd' : (['nbnd','four'], bnd),
-                    'mesh_3' : (['three','elem_3'], self.trimesh.T+1)
+                    'nv' : (['three','elem_3'], self.trimesh.T+1)
                 }
             )
 
@@ -833,8 +833,8 @@ class IO_GEOM():
                 'coverage_content_type': 'coordinate',
                 'axis': 'X'
             }
-            xrds['mesh_3'].attrs = {
-                'long_name': 'nodes surrounding triangular element',
+            xrds['nv'].attrs = {
+                'long_name': 'nodes surrounding triangular pseudo-element',
                 'units': 'index_start_1',
                 'note' : 'pseudo-triangular mesh for plotting; original mesh is mixed tri/quad'
             }
@@ -920,7 +920,7 @@ class IO_GEOM():
         """
         Function for reformatting SCHISM outputs for the chemistry 2D surface product.
         Product contains salinity and temperature surface layers, along with node coordinates
-        and pseudo-triangular mesh_3 for plotting.
+        and pseudo-triangular mesh topology (nv) for plotting.
         
         Filename format: chem_2D_surf_YYYYmmdd.nc
         
@@ -964,7 +964,7 @@ class IO_GEOM():
                 data_vars = {
                     'salinity' : (['time','node'], salt['salinity'].values[inday_idx,:,-1]),
                     'temperature' : (['time','node'], temp['temperature'].values[inday_idx,:,-1]),
-                    'mesh_3' : (['three','elem_3'], self.trimesh.T+1)
+                    'nv' : (['three','elem_3'], self.trimesh.T+1)
                 }
             )
 
@@ -991,7 +991,7 @@ class IO_GEOM():
                 'coverage_content_type': 'coordinate',
                 'axis': 'X'
             }
-            xrds['mesh_3'].attrs = {
+            xrds['nv'].attrs = {
                 'long_name': 'nodes surrounding triangular element',
                 'units': 'index_start_1',
                 'note' : 'pseudo-triangular mesh for plotting; original mesh is mixed tri/quad'
@@ -1065,7 +1065,7 @@ class IO_GEOM():
         """
         Function for reformatting SCHISM outputs for the hydrodynamic 2D depth-averaged
         product. Product contains water velocity, water surface and bathymetric
-        elevations, node coordinates, and a pseudo-triangular mesh_3 for plotting.
+        elevations, node coordinates, and a pseudo-triangular mesh topology (nv) for plotting.
 
         Filename format: hydro_2D_depth_YYYYmmdd.nc
         
@@ -1132,7 +1132,7 @@ class IO_GEOM():
                     'wse' : (['time','node'], wse['elevation'].values[inday_idx,:]),
                     'bathy' : (['node'], self.bathy.astype(np.float32)),
                     'bnd' : (['nbnd','four'], bnd),
-                    'mesh_3' : (['three','elem_3'], self.trimesh.T+1)
+                    'nv' : (['three','elem_3'], self.trimesh.T+1)
                 }
             )
 
@@ -1159,7 +1159,7 @@ class IO_GEOM():
                 'coverage_content_type': 'coordinate',
                 'axis': 'X'
             }
-            xrds['mesh_3'].attrs = {
+            xrds['nv'].attrs = {
                 'long_name': 'nodes surrounding triangular element',
                 'units': 'index_start_1',
                 'note' : 'pseudo-triangular mesh for plotting; original mesh is mixed tri/quad'
@@ -1246,7 +1246,7 @@ class IO_GEOM():
         """
         Function for reformatting SCHISM outputs for the chemistry 2D depth-averaged product.
         Product contains salinity and temperature, along with node coordinates
-        and pseudo-triangular mesh_3 for plotting.
+        and pseudo-triangular mesh topology (nv) for plotting.
         
         Filename format: chem_2D_depth_YYYYmmdd.nc
         
@@ -1293,7 +1293,7 @@ class IO_GEOM():
                         salt['salinity'].values[inday_idx,:,:])),
                     'temperature' : (['time','node'], self._depth_average(
                         temp['temperature'].values[inday_idx,:,:])),
-                    'mesh_3' : (['three','elem_3'], self.trimesh.T+1)
+                    'nv' : (['three','elem_3'], self.trimesh.T+1)
                 }
             )
 
@@ -1320,7 +1320,7 @@ class IO_GEOM():
                 'coverage_content_type': 'coordinate',
                 'axis': 'X'
             }
-            xrds['mesh_3'].attrs = {
+            xrds['nv'].attrs = {
                 'long_name': 'nodes surrounding triangular element',
                 'units': 'index_start_1',
                 'note' : 'pseudo-triangular mesh for plotting; original mesh is mixed tri/quad'
