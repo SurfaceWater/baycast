@@ -828,8 +828,8 @@ class IO_GEOM():
                 'note' : 'pseudo-triangular mesh for plotting; original mesh is mixed tri/quad'
             }
             xrds['u'].attrs = {
-                'standard_name': 'eastward_sea_water_velocity',
-                'long_name': 'eastward water velocity',
+                'standard_name': 'eastward_sea_surface_velocity',
+                'long_name': 'eastward water surface velocity',
                 'units': 'm/s',
                 'coverage_content_type': 'modelResult',
                 'coordinates': 'time lat lon',
@@ -837,8 +837,8 @@ class IO_GEOM():
                 'location' : 'node'
             }
             xrds['v'].attrs = {
-                'standard_name': 'northward_sea_water_velocity',
-                'long_name': 'northward water velocity',
+                'standard_name': 'northward_sea_surface_velocity',
+                'long_name': 'northward water surface velocity',
                 'units': 'm/s',
                 'coverage_content_type': 'modelResult',
                 'coordinates': 'time lat lon',
@@ -1026,6 +1026,192 @@ class IO_GEOM():
 
             # Define product name with date
             filename = 'chem_2D_surf_%s.nc' % time_nday_start.strftime('%Y%m%d')
+            filename = os.path.join(folder,filename)
+
+            # Add zlib compression for storage savings
+            comp = dict(zlib=True, complevel=5)
+            encoding = {var: comp for var in xrds.data_vars}
+            xrds.to_netcdf(filename, encoding=encoding) # Save
+        return
+
+    def _depth_average(self,data):
+        """
+        Helper function calculates the depth-average of a data array
+        Assumes last axis of the data array is the vertical layers
+        """
+        # Remove any nans in data
+        data = np.array(data)
+        data[np.isnan(data)] = 0
+        # Use trapezoidal rule over sigma for weighted average
+        depth_int_data = np.trapz(data, self.sigma, axis=-1)
+        return depth_int_data.astype(np.float32)
+
+    def write_hydro_2D_depth(self,folder):
+        """
+        Function for reformatting SCHISM outputs for the hydrodynamic 2D depth-averaged
+        product. Product contains water velocity, water surface and bathymetric
+        elevations, node coordinates, and a pseudo-triangular mesh_3 for plotting.
+
+        Filename format: hydro_2D_depth_YYYYmmdd.nc
+
+        **Inputs**
+            folder (str) : Path to folder containing SCHISM files to reformat
+        **Outputs**
+            Saves in folder one reformatted data product for each day.
+        """
+        # Locations of relevant raw SCHISM output files
+        uvel_files = sorted(glob.glob(os.path.join(folder,'horizontalVelX_*.nc')))
+        vvel_files = sorted(glob.glob(os.path.join(folder,'horizontalVelY_*.nc')))
+        wse_files = sorted(glob.glob(os.path.join(folder,'out2d_*.nc')))
+        # Read those output files as chunked xarray datasets
+        uvel = xr.open_mfdataset(uvel_files, decode_times=True)
+        vvel = xr.open_mfdataset(vvel_files, decode_times=True)
+        wse = xr.open_mfdataset(wse_files, decode_times=True)
+        
+        # Create boundaries variable as part of the expected GNOME output
+        bnd = []
+        for n, lbn in enumerate(self.ilbn):
+            lbn = np.append(lbn, lbn[0]) # Reconnect first to last
+            for i in range(len(lbn)-1):
+                # Add segment
+                bnd.append([lbn[i]+1, lbn[i+1]+1, n, 0])
+            # If this is the big boundary, add the ocean boundary too
+            if n==0:
+                # Same process, but for obn
+                obn = np.append(self.iobn[0], self.iobn[0][0])
+                for i in range(len(obn)-1):
+                    bnd.append([obn[i]+1, obn[i+1]+1, n, 1])
+        # Each row of this array will look like [node_1, node_2, boundary_ID, 0]
+        bnd = np.array(bnd)
+        
+        # Loop through each day (after the first day) and save new daily product
+        days = DataSource._initialize_datetime_df(self.time_start, self.time_end, '1D').index[1:].tz_localize(None)
+        for n, day in enumerate(days[:-1]):
+            time_nday_start = day # Include midnight
+            time_nday_end = days[n+1] # Stop before following midnight
+
+            # Array indices of data belonging to that day
+            inday_idx = (uvel['time'].values >= time_nday_start) & (uvel['time'].values < time_nday_end)
+            
+            # For CF-compliance, need time as integers
+            time_asfloat = (DataSource._to_float(
+                pd.to_datetime(uvel['time'].values[inday_idx]),
+                time_nday_start)/3600).astype(int)
+
+            xrds = xr.Dataset(
+                coords={
+                    'lat' : (['node'], self.y.astype(np.float32)),
+                    'lon' : (['node'], self.x.astype(np.float32)),
+                    'time' : (['time'], time_asfloat)
+                },
+                data_vars = {
+                    'u' : (['time','node'], self._depth_average(uvel['horizontalVelX'].values[inday_idx,:,:])),
+                    'v' : (['time','node'], self._depth_average(vvel['horizontalVelY'].values[inday_idx,:,:])),
+                    'wse' : (['time','node'], wse['elevation'].values[inday_idx,:]),
+                    'bathy' : (['node'], self.bathy.astype(np.float32)),
+                    'bnd' : (['nbnd','four'], bnd),
+                    'mesh_3' : (['three','elem_3'], self.trimesh.T+1)
+                }
+            )
+
+            # To make the file CF-compliant, add a bunch of metadata for each variable
+            xrds['time'].attrs = {
+                'standard_name': 'time',
+                'long_name': 'time',
+                'units': 'hours since {t}'.format(t=time_nday_start.strftime('%Y-%m-%dT%H:%M:%SZ')),
+                'coverage_content_type': 'coordinate',
+                'calendar': 'standard',
+                'axis': 'T'
+            }
+            xrds['lat'].attrs = {
+                'standard_name': 'latitude',
+                'long_name': 'nodal latitude in degrees north',
+                'units': 'degrees_north',
+                'coverage_content_type': 'coordinate',
+                'axis': 'Y'
+            }
+            xrds['lon'].attrs = {
+                'standard_name': 'longitude',
+                'long_name': 'nodal longitude in degrees east',
+                'units': 'degrees_east',
+                'coverage_content_type': 'coordinate',
+                'axis': 'X'
+            }
+            xrds['mesh_3'].attrs = {
+                'long_name': 'nodes surrounding triangular element',
+                'units': 'index_start_1',
+                'note' : 'pseudo-triangular mesh for plotting; original mesh is mixed tri/quad'
+            }
+            xrds['u'].attrs = {
+                'standard_name': 'eastward_sea_water_velocity',
+                'long_name': 'depth-averaged eastward water velocity',
+                'units': 'm/s',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data',
+                'location' : 'node'
+            }
+            xrds['v'].attrs = {
+                'standard_name': 'northward_sea_water_velocity',
+                'long_name': 'depth-averaged northward water velocity',
+                'units': 'm/s',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data',
+                'location' : 'node'
+            }
+            xrds['wse'].attrs = {
+                'standard_name': 'sea_surface_height_above_mean_sea_level',
+                'long_name': 'water surface elevation',
+                'units': 'meters',
+                'positive': 'up',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data',
+                'location' : 'node'
+            }
+            xrds['bathy'].attrs = {
+                'standard_name': 'sea_floor_height_above_mean_sea_level',
+                'long_name': 'bed elevation',
+                'units': 'meters',
+                'positive': 'up',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'lat lon',
+                'type' : 'data',
+                'location' : 'node'
+            }
+            xrds['bnd'].attrs = {
+                'long_name': 'boundary segment node list',
+                'units': 'index_start_1'
+            }
+
+            # Add global attributes
+            xrds.attrs = {
+                'title': 'TEXAS BAYCAST Hydrodynamic 2D Depth-Averaged Product',
+                'intitution': 'Texas Water Development Board',
+                'source': 'SCHISM',
+                'creator_name': 'Kyle Wright',
+                'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                'file_type': 'FEM',
+                'Conventions': 'CF-1.10, ACDD-1.3',
+                'grid_type': 'Triangular',
+                'horizontal_datum': 'WGS84',
+                'vertical_datum': config.datum,
+                'summary': 'Water velocities and elevation',
+                'history': "On %s, data was reformatted from " % self.time_now.strftime('%Y-%m-%d') +
+                           "native SCHISM output files using the 'baycast' code package.",
+                'comment': "Simulation was run on %s to simulate the time range from %s to %s." \
+                           % (self.time_now.strftime('%Y-%m-%d'), self.time_start, self.time_end),
+                'references': 'www.twdb.texas.gov/surfacewater/bays/oil_spill/index.asp, '+
+                              'www.twdb.texas.gov/surfacewater/bays/models/index.asp',
+                'keywords': 'Texas, SCHISM, BAYCAST, hydrodynamic model, coastal, estuary, currents',
+                'license': 'Freely Distributed',
+                'simulation_time_start': self.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                'simulation_time_end': self.time_end.strftime('%Y-%m-%dT%H:%M:%SZ')
+            }
+
+            # Define product name with date
+            filename = 'hydro_2D_depth_%s.nc' % time_nday_start.strftime('%Y%m%d')
             filename = os.path.join(folder,filename)
 
             # Add zlib compression for storage savings
