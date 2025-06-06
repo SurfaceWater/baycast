@@ -10,24 +10,20 @@
 #SBATCH -p normal                 # Queue (partition) name
 #SBATCH -N 1                      # Total # of nodes 
 #SBATCH -n 112                    # Total # of mpi tasks
-#SBATCH -t 02:15:00               # Run time (hh:mm:ss)
+#SBATCH -t 02:00:00               # Run time (hh:mm:ss)
 #SBATCH --mail-type=all           # Send email at begin and end of job
 #SBATCH -A ADCIRC                 # Project/Allocation name
 #SBATCH --mail-user=kyleawright@utexas.edu
 
 # Pre-process model
-cd ..
 conda activate spill
-python sim_forecast_preprocess.py
-cd run270b
+python ../sim_forecast_preprocess.py
 
 # Launch MPI code and specify # of scribes (default=8)
 ibrun ./pschism_LS6_Intel_EVAP_VL.cad100e5 8
 
-# Directory management
-mv testrun* outputs
-mv ./outputs ../outputs/$(date +%Y%m%d)
-
 # Post-process model
-cd ..
-python sim_forecast_postprocess.py
+python ../sim_forecast_postprocess.py
+
+# Delete slurm files
+rm testrun*

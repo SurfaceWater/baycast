@@ -132,28 +132,6 @@ class Simulation(IO_GEOM, Visualization, Validation):
             print('Simulation will run from %s to %s UTC. Simulation mode is %s.' % \
                   (self.time_start, self.time_end, self.simulation_mode))
         return
-    
-    def _prep_validdir(self):
-        """
-        Creates validation folder corresponding to simulation dates. This
-        folder will store all validation information for this object.
-        Method called when Simulation object is initialized.
-        """
-        if self.simulation_mode == 'forecast':
-            self._validation_dir = os.path.join(
-                config._parentdir,
-                'validation',
-                self.time_now.strftime('%Y%m.%d'),
-                self.bay)
-            os.makedirs(self._validation_dir, exist_ok=True)
-        else:
-            self._validation_dir = os.path.join(
-                config._parentdir,
-                'validation',
-                self.time_start.strftime('%Y%m.%d')+'-'+self.time_end.strftime('%Y%m.%d'),
-                self.bay)
-            os.makedirs(self._validation_dir, exist_ok=True)
-        return
 
     # Lumped Operations
     def get_forcings(self, overwrite=True):
@@ -190,7 +168,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
             print('HYCOM download failed')
         return
 
-    def preprocess(self, on_disk=True):
+    def preprocess(self):
         """
         Convenience wrapper which handles all necessary model pre-processing,
         including initializing forcings, refreshing the input file, populating
@@ -222,20 +200,15 @@ class Simulation(IO_GEOM, Visualization, Validation):
         """
         if self.verbose:
             print('Running BAYCAST')
-        # Go to local bay directory
-        startdir = os.getcwd()
-        os.chdir(self._localdir)
         # Run the model
-        command = "../../bin/%s" % self.txb_version
+        command = "ibrun %s/pschism_LS6_Intel_EVAP_VL.cad100e5 8" % self._simdir
         output = subprocess.check_output(command, text=True)
         if self.verbose:
             print(output)
             print('Simulation complete!')
-        # Go back
-        os.chdir(startdir)
         return
 
-    def postprocess(self, on_disk=True):
+    def postprocess(self):
         """
         Convenience wrapper which handles all necessary model post-processing,
         including loading all model information and simulation outputs into memory,
@@ -245,23 +218,27 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         Calling this function with input of False will not modify anything on disk.
         """
+        # Create directories
+        self.initialize_output_dir()
+        
         # Merge hotstart files
-        self._outdir = os.path.join(self._parentdir,'outputs',self.time_now.strftime('%Y%m%d'))
         try:
             self.hotstart.merge_hotstart_files(self._outdir)
         except:
             print('Failed to merge hotstart outputs')
         
         # Handle outputs
+        self.write_chem_2D_surf(self._outdir)
+        self.write_hydro_2D_surf(self._outdir)
+        self.write_chem_2D_depth(self._outdir)
+        self.write_hydro_2D_depth(self._outdir)
+        self.write_chem_3D(self._outdir)
+        self.write_hydro_3D(self._outdir)
         
-        # validation_path = os.path.join(self._validation_dir, 'statistics_%s.csv' % (
-            # self.time_now.strftime('%Y%m%d')))
-        # self.stats = Stats(validation_path)
-        
-        # Optionally update files on disk
-        # if on_disk:
-            # self.output_to_netcdf()
-            # self.backup_files()
+        # Initialize validation file
+        validation_path = os.path.join(self._validation_dir, 'statistics_%s.csv' % (
+            self.time_now.strftime('%Y%m%d')))
+        self.stats = Stats(validation_path)
         return
 
     def validate(self, **kwargs):

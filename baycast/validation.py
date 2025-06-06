@@ -2,9 +2,12 @@
 """
 Python scripts for 
 """
+import os
 import numpy as np
 import pandas as pd
-from .data_sources import DataSource
+import matplotlib.pyplot as plt
+from . import config
+from .data_sources import DataSource, NOAA, USGS, WDFT
 
 class Validation():
     """
@@ -18,14 +21,13 @@ class Validation():
             None yet
         """
 
-    def validate_wse_NOAA(self, buffer=2000, display=False, save=True, 
+    def validate_wse_NOAA(self, buffer=0.02, display=False, save=True, 
                           crop_to_overlap=False, save_data=False):
         """
         Function to compare observed and modeled water surface elevation
         at NOAA stations.
         """
         import noaa_coops as nc
-        import utm
         if self.verbose:
             # Function is way too verbose by default, use this to change behavior
             reset_verbose = True
@@ -39,16 +41,10 @@ class Validation():
             datatype = 'historicwl' # Look for historic stations as well
 
         # Determine model bounding box
-        left, right, bottom, top = self.get_bbox(UTM=False, buffer=buffer)
+        left, right, bottom, top = self.bound_texas # self.get_bbox(buffer=buffer)
         # Find all tidal stations inside that bounding box
         IDs = NOAA.get_stations_from_bbox([bottom, top], [left, right], datatype)
         successful_IDs = []
-
-        # Use appropriate model output
-        if self.use_outflw1:
-            model_data = self.outflw1 # reads point data at check nodes
-        else:
-            model_data = self.output # reads field data everywhere
 
         # Loop through IDs and plot each station
         counter = 0
@@ -63,24 +59,8 @@ class Validation():
                 #-----------------------------------------------------------
                 # Find obs coordinates, determine which model node to use
                 #-----------------------------------------------------------
-                # Get station x,y coodinates in UTM from station lat,lon
-                stx, sty, _, _ = utm.from_latlon(st.lat_lon['lat'], st.lat_lon['lon'],
-                                                 force_zone_number=self.UTM_zone, force_zone_letter='N')
-                idx = self.nearest_node([stx, sty]) # Find nearest model node
-                if self.use_outflw1:
-                    try:
-                        # idx is actual node index, nidx is array index for that node in outflw1
-                        nidx = int(np.argwhere(self.outflw1['node']==idx)[0])
-                    except:
-                        if reset_verbose:
-                            print('Check node unavailable for station %s, add "%s" to check nodes' % (ID, idx+1))
-                            print('Trying nearest check node')
-                        # Try using the nearest check node
-                        idx = self.nearest_check_node([stx, sty])
-                        nidx = int(np.argwhere(self.outflw1['node']==idx)[0])
-                else:
-                    # if not using outflw1, nidx and idx are the same thing
-                    nidx = idx
+                stx, sty = st.lat_lon['lon'], st.lat_lon['lat']
+                idx = self.nearest_node([[stx, sty]])[0] # Find nearest model node
                 # Distance from station to nearest model node
                 dist = np.sqrt((self.x[idx] - stx)**2 + (self.y[idx] - sty)**2)
 
@@ -103,11 +83,10 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = (self.time_start + pd.to_timedelta(
-                        model_data['time'], 'hours')).tz_localize(None)
+                    dt = pd.to_datetime(self.output['time']).tz_localize(None)
                     # Create dataframe for modeled wse
                     model_wse = pd.DataFrame({'datetime':dt,
-                        ID:model_data['wse'][:,nidx]}).set_index('datetime')
+                        ID:self.output['wse'][:,idx]}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_timeseries(ID, wse, model_wse)
                     if save_data:
@@ -122,14 +101,13 @@ class Validation():
                     self.stats.calc_IQR_ratio(ID, obs_vs_mod)
                     self.stats.calc_IDR_ratio(ID, obs_vs_mod)
                     self.stats.calc_FHV(ID, obs_vs_mod)
-                    # self.stats.calc_FLV(ID, obs_vs_mod)
 
                     #-------------------------------
                     # Generate comparison plot
                     #-------------------------------
                     fig = plt.figure(figsize=(15,5), dpi=200)
                     plt.plot(wse.index, wse[ID], 'k') # Observed
-                    plt.plot(dt, model_data['wse'][:,nidx], 'r', alpha=0.9) # Modeled
+                    plt.plot(dt, self.output['wse'][:,idx], 'r', alpha=0.9) # Modeled
                     # Add some details/formatting
                     plt.title('NOAA Station %s' % ID)
                     if crop_to_overlap:
@@ -140,7 +118,7 @@ class Validation():
                         # Show full model simulation window
                         plt.xlim([self.time_start, self.time_end])
                     plt.legend(['Observations','Modeled'], loc='upper left')
-                    plt.ylabel('Water Level [ft MSL]')
+                    plt.ylabel('Water Level [m NAVD88]')
 
                     # Optionally save to disk or display plot
                     outfile = os.path.join(self._validation_dir, 'wse_NOAA_%s_%s.jpeg' % (
@@ -187,7 +165,7 @@ class Validation():
             reset_verbose = False
 
         # Determine model bounding box
-        left, right, bottom, top = self.get_bbox(UTM=False, buffer=buffer)
+        left, right, bottom, top = self.get_bbox(buffer=buffer)
         # USGS throws error if more than 6 digits included
         bbox = [round(l,6) for l in [left, bottom, right, top]]
 
@@ -358,7 +336,7 @@ class Validation():
             reset_verbose = False
 
         # Determine model bounding box
-        left, right, bottom, top = self.get_bbox(UTM=False, buffer=buffer)
+        left, right, bottom, top = self.get_bbox(buffer=buffer)
 
         # Find all tidal stations inside that bounding box
         IDs = NOAA.get_stations_from_bbox(
@@ -546,7 +524,7 @@ class Validation():
             reset_verbose = False
 
         # Determine model bounding box
-        left, right, bottom, top = self.get_bbox(UTM=False, buffer=buffer)
+        left, right, bottom, top = self.get_bbox(buffer=buffer)
         # Find all salinity stations inside that bounding box
         IDs = WDFT.get_stations_from_bbox([bottom, top], [left, right], datatype='salinity')
         successful_IDs = []

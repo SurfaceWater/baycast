@@ -120,6 +120,21 @@ class IO_GEOM():
                 pass
         return
 
+    def initialize_output_dir(self):
+        """
+        Creates output and validation folder corresponding to simulation dates.
+        This folder will store all simulation outputs.
+        """
+        # Move outputs into storage
+        self._outdir = os.path.join(config._parentdir,'outputs',
+            self.time_start.strftime('%Y%m%d')+'_'+self.time_end.strftime('%Y%m%d'))
+        command = "mv %s %s" % (os.path.join(self._simdir,'outputs'), self._outdir)
+        output = subprocess.check_output(command, text=True)
+        # Create validation folder in that directory
+        self._validation_dir = os.path.join(self._outdir,'validation')
+        os.makedirs(self._validation_dir, exist_ok=True)
+        return
+
     def initialize_dir(self, clear_forcings=True):
         """
         Initialization function to begin the model run with a fresh data directory
