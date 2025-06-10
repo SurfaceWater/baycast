@@ -13,7 +13,7 @@ from . import config
 from .formatting import IO_GEOM
 from .visualization import Visualization
 from .validation import Validation, Stats
-from .data_sources import DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR, IBWC
+from .data_sources import DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR, IBWC, GDAS
 from . import forcings
 import subprocess
 
@@ -143,17 +143,29 @@ class Simulation(IO_GEOM, Visualization, Validation):
         **Outputs**
             Saves all forcings files to disk in relevant data folder.
         """
-        # Download meteorological inputs
-        if (self.simulation_mode=='forecast') or ((self.time_now-self.time_end).days<=31):
+        # Download meteorological inputs; sources depend on dates
+        in_forecast_range = (self.time_end > self.time_now - pd.to_timedelta('7 days')) # Need forecast product
+        in_archive_range = (self.time_start < self.time_now - pd.to_timedelta('7 days')) # Need archived forecast product
+        in_hindcast_range = (self.time_start < self.time_now - pd.to_timedelta('31 days')) # Likely need NARR
+
+        if in_forecast_range:
             try:
                 GFS.get_dataset('meteorology', self, overwrite=overwrite)
             except:
+                # TO-DO: try NAM
                 print('GFS download failed')
-        if (self.time_start.month<self.time_now.month) or (self.duration.days>31):
+        if in_hindcast_range:
             try:
                 NARR.get_dataset('meteorology', self, overwrite=overwrite)
             except:
                 print('NARR download failed')
+        if in_archive_range and in_forecast_range:
+            try:
+                # Winds will have been downloaded by GFS, but we also need radiation:
+                GDAS.get_dataset('radiation', self, overwrite=overwrite)
+            except:
+                print('GDAS download failed')
+
         # Download observational inputs
         _,u,i = self.fluvial.sort_gage_IDs('gage_IDs')
         USGS.get_dataset('streamflow', self, IDs=u, overwrite=overwrite)
@@ -161,6 +173,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         n,u,_ = self.fluvial.sort_gage_IDs('temp_IDs')
         NOAA.get_dataset('temperature', self, IDs=n, overwrite=overwrite)
         USGS.get_dataset('temperature', self, IDs=u, overwrite=overwrite)
+
         # Download ocean boundary inputs
         try:
             HYCOM.get_dataset('ocean', self, overwrite=overwrite)
