@@ -11,7 +11,7 @@ import scipy
 import glob
 import shutil
 from . import config
-from .data_sources import DataSource, GFS, NARR, GDAS
+from .data_sources import DataSource, GFS, NARR, GDAS, NAM
 
 # import warnings # Suppress some uninformative pandas error
 # warnings.filterwarnings("ignore", category=RuntimeWarning)
@@ -714,30 +714,28 @@ class Meteorology():
         """
         try:
             self.reformat_narr()
-            files = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','sflux*'))
-            for src in files:
-                shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
         except:
             pass
         try:
             self.reformat_ncep('GFS')
-            files = glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','sflux*'))
-            for src in files:
-                shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
         except:
             pass
         try:
             self.reformat_ncep('GDAS')
-            files = glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','sflux*'))
-            for src in files:
-                shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
         except:
             pass
+        try:
+            self.reformat_ncep('NAM')
+        except:
+            pass
+        files = glob.glob(os.path.join(self.simulation._parentdir,'data','*','sflux*.nc'))
+        for src in files:
+            shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
         return
 
     def reformat_ncep(self, source='GFS'):
         """
-        Batch function for finding downloaded GFS/GDAS data and reformatting it to SCHISM expectations
+        Batch function for finding downloaded GFS/GDAS/NAM data and reformatting it to SCHISM expectations
         """
         filenames_raw = sorted(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP',source+'_met*.nc')))
         for n, filename_raw in enumerate(filenames_raw):
@@ -749,6 +747,9 @@ class Meteorology():
             elif source == 'GDAS':
                 met = met.rename({v: k for k, v in GDAS.var_names.items()})
                 time_name = met['dlwrf'].dims[0]
+            elif source == 'NAM':
+                met = met.rename({v: k for k, v in NAM.var_names.items()})
+                time_name = met['uwind'].dims[0]
             lat = np.tile(met['latitude'], (len(met['longitude']), 1)).transpose(1,0)
             lon = np.tile(met['longitude'] - 360, (len(met['latitude']), 1))
             base_date = np.array([
@@ -883,13 +884,13 @@ class Meteorology():
         }
         met_air.attrs = met.attrs
         met_air.attrs.update({
-            'title': 'GFS/GDAS Meteorology Input File for TWDB SCHISM',
+            'title': 'NCEP Meteorology Input File for TWDB SCHISM',
             'intitution': 'U.S. National Weather Service',
-            'source': 'GFS/GDAS Forecast',
+            'source': 'NCEP Forecast',
             'creator_name': 'Kyle Wright',
             'creator_email': 'Kyle.Wright at twdb.texas.gov',
             'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS/GDAS wind file for SCHISM simulation',
+            'summary': 'Reformatted NCEP wind file for SCHISM simulation',
             'keywords': 'meteorology, winds, model, forecast',
             'license': 'Freely Distributed'
         })
@@ -946,13 +947,13 @@ class Meteorology():
         }
         met_prc.attrs = met.attrs
         met_prc.attrs.update({
-            'title': 'GFS/GDAS Meteorology Input File for TWDB SCHISM',
+            'title': 'NCEP Meteorology Input File for TWDB SCHISM',
             'intitution': 'U.S. National Weather Service',
-            'source': 'GFS/GDAS Forecast',
+            'source': 'NCEP Forecast',
             'creator_name': 'Kyle Wright',
             'creator_email': 'Kyle.Wright at twdb.texas.gov',
             'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS/GDAS precipitation file for SCHISM simulation',
+            'summary': 'Reformatted NCEP precipitation file for SCHISM simulation',
             'keywords': 'meteorology, winds, model, forecast',
             'license': 'Freely Distributed'
         })
@@ -1018,13 +1019,13 @@ class Meteorology():
         }
         met_rad.attrs = met.attrs
         met_rad.attrs.update({
-            'title': 'GFS/GDAS Meteorology Input File for TWDB SCHISM',
+            'title': 'NCEP Meteorology Input File for TWDB SCHISM',
             'intitution': 'U.S. National Weather Service',
-            'source': 'GFS/GDAS Forecast',
+            'source': 'NCEP Forecast',
             'creator_name': 'Kyle Wright',
             'creator_email': 'Kyle.Wright at twdb.texas.gov',
             'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS/GDAS radiation file for SCHISM simulation',
+            'summary': 'Reformatted NCEP radiation file for SCHISM simulation',
             'keywords': 'meteorology, winds, model, forecast',
             'license': 'Freely Distributed'
         })

@@ -1074,10 +1074,110 @@ class _IBWC(DataSource):
         )
         return fr"{url}"
 
-#---------------------------------------------
+#----------------------------------------------
 # North American Mesoscale (NAM) Wind Forecasts
-#---------------------------------------------
-# TO-DO: Replace this with new gridded product
+#----------------------------------------------
+class _NAM(DataSource):
+    """
+    Child data_source class for NAM model datasets
+    """
+    def __init__(self, simulation=None, **kwargs):
+        """
+        Initialize a NAM object
+        """
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+
+        self.servers = [
+            r'https://thredds.ucar.edu/thredds/ncss/grid/grib/NCEP/NAM/CONUS_12km/conduit/Best?', # forecast run collection
+            r'https://tds.scigw.unidata.ucar.edu/thredds/ncss/grid/grib/NCEP/NAM/CONUS_12km/conduit/Best?' # forecast run collection
+        ]
+
+        self.var_names = {
+            'uwind' : 'u-component_of_wind_height_above_ground',
+            'vwind' : 'v-component_of_wind_height_above_ground',
+            'stmp' : 'Temperature_surface',
+            'prmsl' : 'MSLP_Eta_model_reduction_msl',
+            'spfh' : 'Specific_humidity_height_above_ground',
+            'prate' : 'Precipitation_rate_surface',
+            'dlwrf' : 'Downward_Long-Wave_Radp_Flux_surface',
+            'dswrf' : 'Downward_Short-Wave_Radiation_Flux_surface'
+        }
+
+        # Initialize DataSource
+        super().__init__(simulation)
+
+    def _get_met(self,
+                 save=True,
+                 output=False,
+                 **kwargs):
+        """
+        Download NAM meteorological forecast corresponding to the dates
+        of a simulation.
+
+        **Inputs**
+            save (bool) : Whether to save the downloaded meteorology data in
+                to the relevant data folder. Default True
+            output (bool) : Whether to return the meteorology data after the
+                function call. Default False.
+        **Outputs**
+            sflux_air_1.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing wind velocity, pressure, specific humidity, and
+                temperature.
+            sflux_prc_1.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing precipitation.
+            sflux_rad_1.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing downward shortwave and longwave radiation.
+        """
+        filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP','NAM_met_r.nc')
+        for idx in range(len(self.servers)):
+            try:
+                # Download file from THREDDS
+                url = self._url_constructor(idx)
+                urllib.request.urlretrieve(url, filename_raw)
+                break
+            except:
+                if self.simulation.verbose:
+                    print('Request to NAM server failed, trying next option')
+                continue
+        else:
+            raise Exception('All servers for NAM forecast download failed')
+
+        # Rename file to include correct time window
+        with xr.open_dataset(filename_raw) as xrds:
+            time_name = xrds[self.var_names['uwind']].dims[0]
+            first = xrds[time_name][0].dt.strftime('%Y%m%d').values
+            last = xrds[time_name][-1].dt.strftime('%Y%m%d').values
+            basename = 'NAM_met_%s_%s.nc' % (first, last)
+            filename = os.path.join(self.simulation._parentdir,'data','NCEP',basename)
+            xrds.to_netcdf(filename)
+        os.remove(filename_raw)
+
+        if self.simulation.verbose:
+            print("Winds successfully downloaded from NAM!")
+        # save is by default true, output is disabled
+        return
+
+    def _url_constructor(self, server_idx=0):
+        """Construct THREDDS server URL for NAM met data"""
+        base_url = r'{server}var={vars}&north={north}&west={west}'+\
+            '&east={east}&south={south}&horizStride=1'+\
+            '&time=all&&&accept=netcdf3&addLatLon=true'
+
+        bbox = self.simulation.get_bbox(buffer=1)
+        bbox = [round(b) for b in bbox]
+
+        # Recent servers just need locations and variables
+        url = base_url.format(
+            server = self.servers[server_idx],
+            vars = '&var='.join(self.var_names.values()),
+            west = bbox[0],
+            east = bbox[1],
+            south = bbox[2],
+            north = bbox[3]
+        )
+        return fr"{url}"
 
 #---------------------------------------------
 # Global Forecast System (GFS) Wind Forecasts
@@ -1158,7 +1258,7 @@ class _GFS(DataSource):
         last = (self.simulation.time_now + pd.to_timedelta('16 days')).normalize()
 
         basename_raw = 'GFS_met_%s_%s.nc' % (first.strftime('%Y%m%d'), last.strftime('%Y%m%d'))
-        filename_raw = os.path.join(self.simulation._parentdir,'data','GFS',basename_raw)
+        filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP',basename_raw)
 
         for idx in range(2):
             try:
@@ -1189,7 +1289,7 @@ class _GFS(DataSource):
 
         for dt in dti.index:
             basename_raw = 'GFS_met_%s_r.nc' % dt.strftime('%Y%m%df%H')
-            filename_raw = os.path.join(self.simulation._parentdir,'data','GFS',basename_raw)
+            filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP',basename_raw)
             for i in range(3):
                 try:
                     # Download file from THREDDS
@@ -1217,7 +1317,7 @@ class _GFS(DataSource):
         with xr.open_mfdataset(files, data_vars='minimal') as xrds:
             basename_merged = 'GFS_met_%s_%s.nc' % (dti.index[0].strftime('%Y%m%d'),
                                                     dti.index[-1].strftime('%Y%m%d'))
-            filename_merged = os.path.join(self.simulation._parentdir,'data','GFS',basename_merged)
+            filename_merged = os.path.join(self.simulation._parentdir,'data','NCEP',basename_merged)
             xrds.to_netcdf(filename_merged)
         [os.remove(f) for f in files] # Delete individual files
         return
@@ -1318,7 +1418,7 @@ class _GDAS(DataSource):
 
         for dt in dti.index:
             basename_raw = 'GDAS_met_%s_r.nc' % dt.strftime('%Y%m%df%H')
-            filename_raw = os.path.join(self.simulation._parentdir,'data','GDAS',basename_raw)
+            filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP',basename_raw)
             for i in range(3):
                 try:
                     # Download file from THREDDS
@@ -1346,7 +1446,7 @@ class _GDAS(DataSource):
         with xr.open_mfdataset(files, data_vars='minimal') as xrds:
             basename_merged = 'GDAS_met_%s_%s.nc' % (dti.index[0].strftime('%Y%m%d'),
                                                      dti.index[-1].strftime('%Y%m%d'))
-            filename_merged = os.path.join(self.simulation._parentdir,'data','GDAS',basename_merged)
+            filename_merged = os.path.join(self.simulation._parentdir,'data','NCEP',basename_merged)
             xrds.to_netcdf(filename_merged)
         [os.remove(f) for f in files] # Delete individual files
 
@@ -1971,7 +2071,7 @@ class _WDFT(DataSource):
 NOAA = _NOAA()
 USGS = _USGS()
 IBWC = _IBWC()
-# NAM = _NAM()
+NAM = _NAM()
 GFS = _GFS()
 GDAS = _GDAS()
 NARR = _NARR()

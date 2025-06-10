@@ -29,7 +29,7 @@ nhot_write = 576 # Save new hotstart file every N timesteps (576*150 = new hotst
 #---------------------------------------
 # Environmental
 #---------------------------------------
-datum = 'MSL' # Options are MSL or NAVD
+datum = 'NAVD' # Options are MSL or NAVD
 units = 'metric' # Options are english and metric
 tide_names = ['O1','K1','Q1','P1','M2','S2','K2','N2']
 tide_co_depth = 50 # Cut-off depth for applying tide potential
@@ -38,11 +38,7 @@ hotstart_from_HYCOM = False # Whether to generate a new hotstart file from scrat
 use_hotbase = False # Whether to initialize hotstart from previous run
 hotbase_co_depth = 20 # Cut-off depth for initializing with hotbase from previous run
 prefer_filtered_Q = True # Prefer "tidally filtered" discharge from USGS if available?
-met_priority_GDAS = 1 # Priority level to use for GDAS meteorology, higher # == higher priority
-met_priority_GFS = 2 # Priority level to use for GFS meteorology, higher # == higher priority
-# met_priority_HRRR = 3 # Priority level to use for HRRR meteorology, higher # == higher priority
-met_priority_NARR = 4 # Priority level to use for NARR meteorology, higher # == higher priority
-met_priority = {'GDAS':1,'NAM':2,'GFS':3,'HRRR':4,'NARR':5}
+met_priority = {'GDAS':1,'NAM':2,'GFS':3,'HRRR':4,'NARR':5} # Priority level for each meteorology, higher # == higher priority
 
 inflow_settings = [
     {
