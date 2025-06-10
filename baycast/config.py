@@ -38,9 +38,10 @@ hotstart_from_HYCOM = False # Whether to generate a new hotstart file from scrat
 use_hotbase = False # Whether to initialize hotstart from previous run
 hotbase_co_depth = 20 # Cut-off depth for initializing with hotbase from previous run
 prefer_filtered_Q = True # Prefer "tidally filtered" discharge from USGS if available?
-met_priority_GFS = 1 # Priority level to use for GFS meteorology, higher # == higher priority
-# met_priority_HRRR = 2 # Priority level to use for HRRR meteorology, higher # == higher priority
-met_priority_NARR = 3 # Priority level to use for NARR meteorology, higher # == higher priority
+met_priority_GDAS = 1 # Priority level to use for GDAS meteorology, higher # == higher priority
+met_priority_GFS = 2 # Priority level to use for GFS meteorology, higher # == higher priority
+# met_priority_HRRR = 3 # Priority level to use for HRRR meteorology, higher # == higher priority
+met_priority_NARR = 4 # Priority level to use for NARR meteorology, higher # == higher priority
 
 inflow_settings = [
     {

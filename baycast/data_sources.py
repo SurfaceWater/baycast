@@ -1093,12 +1093,13 @@ class _GFS(DataSource):
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
             setattr(self,attr,value)
-            
+
         self.servers = [
-            r'https://thredds.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?',
-            r'https://tds.scigw.unidata.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?'
+            r'https://thredds.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?', # 0.25 degree forecast run collection
+            r'https://tds.scigw.unidata.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?', # 0.25 degree forecast run collection
+            r'https://thredds.rda.ucar.edu/thredds/ncss/grid/files/g/d084001/{yyyy}/{yyyy}{mmdd}/gfs.0p25.{yyyy}{mmdd}{run_hr}.f{frc_hr}.grib2?' # long-term storage (no radiation)
         ]
-        
+
         self.var_names = {
             'uwind' : 'u-component_of_wind_height_above_ground',
             'vwind' : 'v-component_of_wind_height_above_ground',
@@ -1135,13 +1136,31 @@ class _GFS(DataSource):
             sflux_rad_1.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
                 containing downward shortwave and longwave radiation.
         """
+        starts_near_present = (self.simulation.time_now - self.simulation.time_start).days < 7
+        ends_near_present = (self.simulation.time_now - self.simulation.time_end).days <= 7
+
+        if not starts_near_present:
+            self._get_archive_met()
+        if ends_near_present:
+            self._get_forecast_met()
+
+        if self.simulation.verbose:
+            print("Winds successfully downloaded from GFS!")
+        # save is by default true, output is disabled
+        return
+
+    def _get_forecast_met(self,
+                          **kwargs):
+        """
+        Download GFS meteorological data from short-term storage
+        """
         first = (self.simulation.time_now - pd.to_timedelta('7 days')).normalize()
         last = (self.simulation.time_now + pd.to_timedelta('16 days')).normalize()
-        
+
         basename_raw = 'GFS_met_%s_%s.nc' % (first.strftime('%Y%m%d'), last.strftime('%Y%m%d'))
         filename_raw = os.path.join(self.simulation._parentdir,'data','GFS',basename_raw)
-        
-        for idx in range(len(self.servers)):
+
+        for idx in range(2):
             try:
                 # Download file from THREDDS
                 url = self._url_constructor(idx)
@@ -1152,14 +1171,58 @@ class _GFS(DataSource):
                     print('Request to GFS server failed, trying next option')
                 continue
         else:
-            raise Exception('All servers for GFS download failed')
-
-        if self.simulation.verbose:
-            print("Winds successfully downloaded from GFS!")
-        # save is by default true, output is disabled
+            raise Exception('All servers for GFS forecast download failed')
         return
 
-    def _url_constructor(self, server_idx=0):
+    def _get_archive_met(self,
+                         **kwargs):
+        """
+        Download GFS meteorological data from long-term storage
+        """
+        # Figure out date range for which we want data
+        begin_date = max(self.simulation.time_now - pd.Timedelta('62 days'),
+                         self.simulation.time_start - pd.Timedelta('1 day')).normalize()
+        end_date = (self.simulation.time_now - pd.Timedelta('6 days')).normalize()
+
+        dti = self._initialize_datetime_df(begin_date, end_date, freq="3H")
+        files = []
+
+        for dt in dti.index:
+            basename_raw = 'GFS_met_%s_r.nc' % dt.strftime('%Y%m%df%H')
+            filename_raw = os.path.join(self.simulation._parentdir,'data','GFS',basename_raw)
+            for i in range(3):
+                try:
+                    # Download file from THREDDS
+                    url = self._url_constructor(2, dt)
+                    urllib.request.urlretrieve(url, filename_raw)
+                    files.append(filename_raw.replace('_r.nc','.nc'))
+                    break
+                except:
+                    if self.simulation.verbose:
+                        print('Request to GFS server failed')
+                    print('GFS download failed for for time %s' % dt)
+                    print('Trying again in 30 seconds')
+                    time.sleep(30)
+                    continue
+            # Fix time-axis name to be consistent across downloads
+            with xr.open_dataset(filename_raw) as xrds:
+                time_name = xrds[self.var_names['uwind']].dims[0]
+                if time_name != 'time':
+                    xrds = xrds.rename_dims({time_name : 'time'}
+                              ).rename_vars({time_name : 'time'})
+                xrds.to_netcdf(filename_raw.replace('_r.nc','.nc'))
+            os.remove(filename_raw)
+
+        # Merge into one dataset
+        with xr.open_mfdataset(files, data_vars='minimal') as xrds:
+            basename_merged = 'GFS_met_%s_%s.nc' % (dti.index[0].strftime('%Y%m%d'),
+                                                    dti.index[-1].strftime('%Y%m%d'))
+            filename_merged = os.path.join(self.simulation._parentdir,'data','GFS',basename_merged)
+            xrds.to_netcdf(filename_merged)
+        [os.remove(f) for f in files] # Delete individual files
+        return
+
+    def _url_constructor(self, server_idx=0, date=None):
         """Construct THREDDS server URL for GFS met data"""
         base_url = r'{server}var={vars}&north={north}&west={west}'+\
             '&east={east}&south={south}&horizStride=1'+\
@@ -1168,8 +1231,149 @@ class _GFS(DataSource):
         bbox = self.simulation.get_bbox(buffer=1)
         bbox = [round(b) for b in bbox]
 
+        if server_idx < 2:
+            # Recent servers just need locations and variables
+            url = base_url.format(
+                server = self.servers[server_idx],
+                vars = '&var='.join(self.var_names.values()),
+                west = bbox[0],
+                east = bbox[1],
+                south = bbox[2],
+                north = bbox[3]
+            )
+        else:
+            # Archive server also needs datetime specified throughout
+            var = '&var='.join([self.var_names[key] for key in ['uwind','vwind','stmp','prmsl','spfh','prate']])
+            run_hr, frc_hr = divmod(date.hour,6)
+            url = base_url.format(
+                server = self.servers[server_idx].format(
+                    yyyy = date.strftime('%Y'),
+                    mmdd = date.strftime('%m%d'),
+                    run_hr = str(run_hr*6).zfill(2),
+                    frc_hr = str(frc_hr).zfill(3)
+                ),
+                vars = var,
+                west = bbox[0],
+                east = bbox[1],
+                south = bbox[2],
+                north = bbox[3]
+            )
+        return fr"{url}"
+
+#--------------------------------------------------------------
+# Global Data Assimilation System (GDAS) Meterological Analysis
+#--------------------------------------------------------------
+class _GDAS(DataSource):
+    """
+    Child data_source class for GDAS model datasets
+    """
+    def __init__(self, simulation=None, **kwargs):
+        """
+        Initialize a GDAS object
+        """
+        # Add attribute information based on kwargs
+        for attr, value in kwargs.items():
+            setattr(self,attr,value)
+
+        self.server = r'https://thredds.rda.ucar.edu/thredds/ncss/grid/files/g/d084004/{yyyy}/{yyyy}{mm}/gdas1.sflux.{yyyy}{mm}{dd}{run_hr}.f{frc_hr}.grib2?' # long-term storage
+
+        self.var_names = {
+            # 'uwind' : 'u-component_of_wind_height_above_ground',
+            # 'vwind' : 'v-component_of_wind_height_above_ground',
+            # 'stmp' : 'Temperature_surface',
+            # 'prmsl' : 'Pressure_surface',
+            # 'spfh' : 'Specific_humidity_height_above_ground',
+            'dlwrf' : 'Downward_Short-Wave_Radiation_Flux_surface',
+            'dswrf' : 'Downward_Long-Wave_Radp_Flux_surface'
+        } # Commented variables are available, but shouldn't be needed. No precipitation product
+
+        # Initialize DataSource
+        super().__init__(simulation)
+
+    def _get_met(self,
+                 save=True,
+                 output=False,
+                 **kwargs):
+        """
+        Download GDAS meteorological forecast corresponding to the dates
+        of a simulation. Used as a backup for GFS radiation products, which is
+        not available from the long-term storage.
+
+        **Inputs**
+            save (bool) : Whether to save the downloaded meteorology data in
+                to the relevant data folder. Default True
+            output (bool) : Whether to return the meteorology data after the
+                function call. Default False.
+        **Outputs**
+            sflux_rad_*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
+                containing downward shortwave and longwave radiation.
+        """
+        # Figure out date range for which we want data
+        begin_date = max(self.simulation.time_now - pd.Timedelta('62 days'),
+                         self.simulation.time_start - pd.Timedelta('1 day')).normalize()
+        end_date = (self.simulation.time_now - pd.Timedelta('6 days')).normalize()
+
+        dti = self._initialize_datetime_df(begin_date, end_date, freq="3H")
+        files = []
+
+        for dt in dti.index:
+            basename_raw = 'GDAS_met_%s_r.nc' % dt.strftime('%Y%m%df%H')
+            filename_raw = os.path.join(self.simulation._parentdir,'data','GDAS',basename_raw)
+            for i in range(3):
+                try:
+                    # Download file from THREDDS
+                    url = self._url_constructor(dt)
+                    urllib.request.urlretrieve(url, filename_raw)
+                    files.append(filename_raw.replace('_r.nc','.nc'))
+                    break
+                except:
+                    if self.simulation.verbose:
+                        print('Request to GDAS server failed')
+                    print('GDAS download failed for for time %s' % dt)
+                    print('Trying again in 30 seconds')
+                    time.sleep(30)
+                    continue
+            # Fix time-axis name to be consistent across downloads
+            with xr.open_dataset(filename_raw) as xrds:
+                time_name = xrds[self.var_names['dlwrf']].dims[0]
+                if time_name != 'time':
+                    xrds = xrds.rename_dims({time_name : 'time'}
+                              ).rename_vars({time_name : 'time'})
+                xrds.to_netcdf(filename_raw.replace('_r.nc','.nc'))
+            os.remove(filename_raw)
+
+        # Merge into one dataset
+        with xr.open_mfdataset(files, data_vars='minimal') as xrds:
+            basename_merged = 'GDAS_met_%s_%s.nc' % (dti.index[0].strftime('%Y%m%d'),
+                                                     dti.index[-1].strftime('%Y%m%d'))
+            filename_merged = os.path.join(self.simulation._parentdir,'data','GDAS',basename_merged)
+            xrds.to_netcdf(filename_merged)
+        [os.remove(f) for f in files] # Delete individual files
+
+        if self.simulation.verbose:
+            print("Winds successfully downloaded from GDAS!")
+        # save is by default true, output is disabled
+        return
+
+    def _url_constructor(self, date=None):
+        """Construct THREDDS server URL for GDAS met data"""
+        base_url = r'{server}var={vars}&north={north}&west={west}'+\
+            '&east={east}&south={south}&horizStride=1'+\
+            '&time=all&&&accept=netcdf3&addLatLon=true'
+
+        bbox = self.simulation.get_bbox(buffer=1)
+        bbox = [round(b) for b in bbox]
+
+        # Archive server also needs datetime specified throughout
+        run_hr, frc_hr = divmod(date.hour,6)
         url = base_url.format(
-            server = self.servers[server_idx],
+            server = self.server.format(
+                yyyy = date.strftime('%Y'),
+                mm = date.strftime('%m'),
+                dd = date.strftime('%d'),
+                run_hr = str(run_hr*6).zfill(2),
+                frc_hr = str(frc_hr).zfill(2)
+            ),
             vars = '&var='.join(self.var_names.values()),
             west = bbox[0],
             east = bbox[1],
@@ -1459,6 +1663,7 @@ class _HYCOM(DataSource):
             # Fix time-axis name to be consistent across downloads
             with xr.open_dataset(filename_var) as xrds:
                 time_name = xrds[self.var_names[var]].dims[0]
+                # if time_name != self.time_names[var]:
                 xrds = xrds.rename_dims({time_name : self.time_names[var]}
                           ).rename_vars({time_name : self.time_names[var]})
                 xrds.to_netcdf(filename_var.replace('_r.nc','.nc'))
@@ -1768,6 +1973,7 @@ USGS = _USGS()
 IBWC = _IBWC()
 # NAM = _NAM()
 GFS = _GFS()
+GDAS = _GDAS()
 NARR = _NARR()
 HYCOM = _HYCOM()
 NWM = _NWM()

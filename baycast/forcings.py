@@ -732,37 +732,44 @@ class Meteorology():
         """
         Batch function for finding downloaded GFS data and reformatting it to SCHISM expectations
         """
-        # TO-DO: Determine best available GFS file in folder
-        filename_raw = glob.glob(os.path.join(self.simulation._parentdir,'data','GFS','GFS_met*.nc'))[-1]
-        
-        # Open file and reformat variables
-        met = xr.open_dataset(filename_raw)
-        met = met.rename({v: k for k, v in GFS.var_names.items()})
-        lat = np.tile(met['latitude'], (len(met['longitude']), 1)).transpose(1,0)
-        lon = np.tile(met['longitude'] - 360, (len(met['latitude']), 1))
-        time_name = met['uwind'].dims[0]
-        base_date = np.array([
-            int(met[time_name][0].dt.year),
-            int(met[time_name][0].dt.month),
-            int(met[time_name][0].dt.day),
-            int(met[time_name][0].dt.hour)
-        ], dtype=np.int64)
+        filenames_raw = sorted(glob.glob(os.path.join(self.simulation._parentdir,'data','GFS','GFS_met*.nc')))
+        for n, filename_raw in enumerate(filenames_raw):
+            # Open file and reformat variables
+            met = xr.open_dataset(filename_raw)
+            met = met.rename({v: k for k, v in GFS.var_names.items()})
+            lat = np.tile(met['latitude'], (len(met['longitude']), 1)).transpose(1,0)
+            lon = np.tile(met['longitude'] - 360, (len(met['latitude']), 1))
+            time_name = met['uwind'].dims[0]
+            base_date = np.array([
+                int(met[time_name][0].dt.year),
+                int(met[time_name][0].dt.month),
+                int(met[time_name][0].dt.day),
+                int(met[time_name][0].dt.hour)
+            ], dtype=np.int64)
 
-        # Reformat files to SCHISM expectations
-        met_air = self._reformat_air_gfs(met, lat, lon, base_date)
-        met_prc = self._reformat_prc_gfs(met, lat, lon, base_date)
-        met_rad = self._reformat_rad_gfs(met, lat, lon, base_date)
+            # Define filename
+            basename = 'sflux_{type}_{pri}.{n}.nc'
+            filename = os.path.join(self.simulation._parentdir,'data','GFS',basename)
 
-        # Save to data folder
-        basename = 'sflux_{type}_{pri}.0001.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','GFS',basename)
-
-        met_air.to_netcdf(filename.format(
-            type='air', pri=config.met_priority_GFS), unlimited_dims='time')
-        met_prc.to_netcdf(filename.format(
-            type='prc', pri=config.met_priority_GFS), unlimited_dims='time')
-        met_rad.to_netcdf(filename.format(
-            type='rad', pri=config.met_priority_GFS), unlimited_dims='time')
+            # Reformat files to SCHISM expectations
+            try:
+                met_air = self._reformat_air_gfs(met, lat, lon, base_date)
+                met_air.to_netcdf(filename.format(
+                    type='air', pri=config.met_priority_GFS, n=str(n).zfill(4)), unlimited_dims='time')
+            except:
+                self.missing_air = True
+            try:
+                met_prc = self._reformat_prc_gfs(met, lat, lon, base_date)
+                met_prc.to_netcdf(filename.format(
+                    type='prc', pri=config.met_priority_GFS, n=str(n).zfill(4)), unlimited_dims='time')
+            except:
+                self.missing_prc = True
+            try:
+                met_rad = self._reformat_rad_gfs(met, lat, lon, base_date)
+                met_rad.to_netcdf(filename.format(
+                    type='rad', pri=config.met_priority_GFS, n=str(n).zfill(4)), unlimited_dims='time')
+            except:
+                self.missing_rad = True
         return
 
     def reformat_narr(self):
