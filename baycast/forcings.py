@@ -1600,8 +1600,8 @@ class Hotstart():
         vars_hycom = ['water_temp','salinity']
         vars_schism = ['temp','salt']
 
-        hdir = os.path.join(self.simulation._parentdir,'data','HYCOM')
-        hycom_files = [os.path.join(hdir,f) for f in os.listdir(hdir)]
+        hdir = os.path.join(self.simulation._parentdir,'data','HYCOM','*.nc')
+        hycom_files = glob.glob(hdir)
 
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_start - pd.Timedelta('1 day')
@@ -1620,7 +1620,7 @@ class Hotstart():
         lyi = self.simulation.y
         lzi0 = abs(self.simulation.compute_zcor()).T # Positive convention
         # Find time closest to model start time
-        idt = np.argmin(abs(pd.to_datetime(ds['time'], utc=True)-self.simulation.time_start))
+        idt = np.argmin(abs(pd.to_datetime(ds['time_3hr'], utc=True)-self.simulation.time_start))
 
         # Get HYCOM node xyz
         sx = np.array(ds['lon'][:]) % 360 # hycom lon
