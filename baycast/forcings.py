@@ -11,7 +11,7 @@ import scipy
 import glob
 import shutil
 from . import config
-from .data_sources import DataSource, GFS, NARR
+from .data_sources import DataSource, GFS, NARR, GDAS, NAM
 
 # import warnings # Suppress some uninformative pandas error
 # warnings.filterwarnings("ignore", category=RuntimeWarning)
@@ -706,7 +706,7 @@ class Meteorology():
         Batch function to generate all meteorology sflux files.
 
         Inputs:
-            None, but relies on the existence of up-to-date GFS/NARR data in
+            None, but relies on the existence of up-to-date meteorology data in
             the forcings folder.
         Outputs:
             Saves to disk the NetCDF files in the sflux folder in the format
@@ -714,55 +714,74 @@ class Meteorology():
         """
         try:
             self.reformat_narr()
-            files = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','sflux*'))
-            for src in files:
-                shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
         except:
             pass
         try:
-            self.reformat_gfs()
-            files = glob.glob(os.path.join(self.simulation._parentdir,'data','GFS','sflux*'))
-            for src in files:
-                shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
+            self.reformat_ncep('GFS')
         except:
             pass
+        try:
+            self.reformat_ncep('GDAS')
+        except:
+            pass
+        try:
+            self.reformat_ncep('NAM')
+        except:
+            pass
+        files = glob.glob(os.path.join(self.simulation._parentdir,'data','*','sflux*.nc'))
+        for src in files:
+            shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
         return
 
-    def reformat_gfs(self):
+    def reformat_ncep(self, source='GFS'):
         """
-        Batch function for finding downloaded GFS data and reformatting it to SCHISM expectations
+        Batch function for finding downloaded GFS/GDAS/NAM data and reformatting it to SCHISM expectations
         """
-        # TO-DO: Determine best available GFS file in folder
-        filename_raw = glob.glob(os.path.join(self.simulation._parentdir,'data','GFS','GFS_met*.nc'))[-1]
-        
-        # Open file and reformat variables
-        met = xr.open_dataset(filename_raw)
-        met = met.rename({v: k for k, v in GFS.var_names.items()})
-        lat = np.tile(met['latitude'], (len(met['longitude']), 1)).transpose(1,0)
-        lon = np.tile(met['longitude'] - 360, (len(met['latitude']), 1))
-        time_name = met['uwind'].dims[0]
-        base_date = np.array([
-            int(met[time_name][0].dt.year),
-            int(met[time_name][0].dt.month),
-            int(met[time_name][0].dt.day),
-            int(met[time_name][0].dt.hour)
-        ], dtype=np.int64)
+        filenames_raw = sorted(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP',source+'_met*.nc')))
+        for n, filename_raw in enumerate(filenames_raw):
+            # Open file and reformat variables
+            met = xr.open_dataset(filename_raw)
+            if source == 'GFS':
+                met = met.rename({v: k for k, v in GFS.var_names.items()})
+                time_name = met['uwind'].dims[0]
+            elif source == 'GDAS':
+                met = met.rename({v: k for k, v in GDAS.var_names.items()})
+                time_name = met['dlwrf'].dims[0]
+            elif source == 'NAM':
+                met = met.rename({v: k for k, v in NAM.var_names.items()})
+                time_name = met['uwind'].dims[0]
+            lat = np.tile(met['latitude'], (len(met['longitude']), 1)).transpose(1,0)
+            lon = np.tile(met['longitude'] - 360, (len(met['latitude']), 1))
+            base_date = np.array([
+                int(met[time_name][0].dt.year),
+                int(met[time_name][0].dt.month),
+                int(met[time_name][0].dt.day),
+                int(met[time_name][0].dt.hour)
+            ], dtype=np.int64)
 
-        # Reformat files to SCHISM expectations
-        met_air = self._reformat_air_gfs(met, lat, lon, base_date)
-        met_prc = self._reformat_prc_gfs(met, lat, lon, base_date)
-        met_rad = self._reformat_rad_gfs(met, lat, lon, base_date)
+            # Define filename
+            basename = 'sflux_{type}_{pri}.{n}.nc'
+            filename = os.path.join(self.simulation._parentdir,'data','NCEP',basename)
 
-        # Save to data folder
-        basename = 'sflux_{type}_{pri}.0001.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','GFS',basename)
-
-        met_air.to_netcdf(filename.format(
-            type='air', pri=config.met_priority_GFS), unlimited_dims='time')
-        met_prc.to_netcdf(filename.format(
-            type='prc', pri=config.met_priority_GFS), unlimited_dims='time')
-        met_rad.to_netcdf(filename.format(
-            type='rad', pri=config.met_priority_GFS), unlimited_dims='time')
+            # Reformat files to SCHISM expectations
+            try:
+                met_air = self._reformat_air_ncep(met, lat, lon, base_date)
+                met_air.to_netcdf(filename.format(
+                    type='air', pri=config.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
+            except:
+                self.missing_air = True
+            try:
+                met_prc = self._reformat_prc_ncep(met, lat, lon, base_date)
+                met_prc.to_netcdf(filename.format(
+                    type='prc', pri=config.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
+            except:
+                self.missing_prc = True
+            try:
+                met_rad = self._reformat_rad_ncep(met, lat, lon, base_date)
+                met_rad.to_netcdf(filename.format(
+                    type='rad', pri=config.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
+            except:
+                self.missing_rad = True
         return
 
     def reformat_narr(self):
@@ -775,7 +794,7 @@ class Meteorology():
         self._reformat_rad_narr()
         return
 
-    def _reformat_air_gfs(self, met, lat, lon, base_date):
+    def _reformat_air_ncep(self, met, lat, lon, base_date):
         """
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "air" file, containing wind velocity, pressure, and temperature.
@@ -865,19 +884,19 @@ class Meteorology():
         }
         met_air.attrs = met.attrs
         met_air.attrs.update({
-            'title': 'GFS Meteorology Input File for TWDB SCHISM',
+            'title': 'NCEP Meteorology Input File for TWDB SCHISM',
             'intitution': 'U.S. National Weather Service',
-            'source': 'GFS Forecast',
+            'source': 'NCEP Forecast',
             'creator_name': 'Kyle Wright',
             'creator_email': 'Kyle.Wright at twdb.texas.gov',
             'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS wind file for SCHISM simulation',
+            'summary': 'Reformatted NCEP wind file for SCHISM simulation',
             'keywords': 'meteorology, winds, model, forecast',
             'license': 'Freely Distributed'
         })
         return met_air
 
-    def _reformat_prc_gfs(self, met, lat, lon, base_date):
+    def _reformat_prc_ncep(self, met, lat, lon, base_date):
         """
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "prc" file, containing precipitation flux.
@@ -928,19 +947,19 @@ class Meteorology():
         }
         met_prc.attrs = met.attrs
         met_prc.attrs.update({
-            'title': 'GFS Meteorology Input File for TWDB SCHISM',
+            'title': 'NCEP Meteorology Input File for TWDB SCHISM',
             'intitution': 'U.S. National Weather Service',
-            'source': 'GFS Forecast',
+            'source': 'NCEP Forecast',
             'creator_name': 'Kyle Wright',
             'creator_email': 'Kyle.Wright at twdb.texas.gov',
             'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS wind file for SCHISM simulation',
+            'summary': 'Reformatted NCEP precipitation file for SCHISM simulation',
             'keywords': 'meteorology, winds, model, forecast',
             'license': 'Freely Distributed'
         })
         return met_prc
 
-    def _reformat_rad_gfs(self, met, lat, lon, base_date):
+    def _reformat_rad_ncep(self, met, lat, lon, base_date):
         """
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "rad" file, containing downward radiation.
@@ -1000,13 +1019,13 @@ class Meteorology():
         }
         met_rad.attrs = met.attrs
         met_rad.attrs.update({
-            'title': 'GFS Meteorology Input File for TWDB SCHISM',
+            'title': 'NCEP Meteorology Input File for TWDB SCHISM',
             'intitution': 'U.S. National Weather Service',
-            'source': 'GFS Forecast',
+            'source': 'NCEP Forecast',
             'creator_name': 'Kyle Wright',
             'creator_email': 'Kyle.Wright at twdb.texas.gov',
             'Conventions': 'CF-1.10, ACDD-1.3',
-            'summary': 'Reformatted GFS wind file for SCHISM simulation',
+            'summary': 'Reformatted NCEP radiation file for SCHISM simulation',
             'keywords': 'meteorology, winds, model, forecast',
             'license': 'Freely Distributed'
         })
@@ -1139,7 +1158,7 @@ class Meteorology():
                 'license': 'Freely Distributed'
             }
 
-            met_air.to_netcdf(filename.format(n=n+1,pri=config.met_priority_NARR), unlimited_dims='time')
+            met_air.to_netcdf(filename.format(n=n+1,pri=config.met_priority['NARR']), unlimited_dims='time')
         return
 
     def _reformat_prc_narr(self):
@@ -1218,7 +1237,7 @@ class Meteorology():
                 'license': 'Freely Distributed'
             }
 
-            met_prc.to_netcdf(filename.format(n=n+1, pri=config.met_priority_NARR), unlimited_dims='time')
+            met_prc.to_netcdf(filename.format(n=n+1, pri=config.met_priority['NARR']), unlimited_dims='time')
         return
 
     def _reformat_rad_narr(self):
@@ -1309,7 +1328,7 @@ class Meteorology():
                 'license': 'Freely Distributed'
             }
 
-            met_rad.to_netcdf(filename.format(n=n+1,pri=config.met_priority_NARR), unlimited_dims='time')
+            met_rad.to_netcdf(filename.format(n=n+1,pri=config.met_priority['NARR']), unlimited_dims='time')
         return
 
 class Fluvial():
@@ -1775,11 +1794,11 @@ class Hotstart():
         files = glob.glob(os.path.join(folder,'hotstart_0*_*.nc'))
         tsteps = list(set([f.split('_')[-1][:-3] for f in files]))
         # Grab files for mapping local partitions to global indices
-        l2g_files = glob.glob(os.path.join(folder,'local_to_global_*'))
+        l2g_files = sorted(glob.glob(os.path.join(folder,'local_to_global_*')))
 
         for tstep in tsteps:
             # Hotstart files at that timestep
-            hot_files_tstep = glob.glob(os.path.join(folder,'hotstart_*_{}.nc'.format(tstep)))
+            hot_files_tstep = sorted(glob.glob(os.path.join(folder,'hotstart_*_{}.nc'.format(tstep))))
 
             # Create empty NetCDF
             xrds = xr.Dataset(
