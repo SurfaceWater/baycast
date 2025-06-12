@@ -1649,11 +1649,17 @@ class _HYCOM(DataSource):
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
             setattr(self,attr,value)
-            
+
+        # Recent aggregation product only available for last ~9 days
+        agg_available = pd.to_datetime('now', utc=True) - pd.to_timedelta('9 days')
+
         self.servers = [
-            {'first':'2024-08-10',
-             'last': '2100-01-01',
+            {'first':agg_available.strftime('%Y-%m-%d'),
+             'last':'2100-01-01',
              'server':r'https://ncss.hycom.org/thredds/ncss/FMRC_ESPC-D-V02_all/FMRC_ESPC-D-V02_all_best.ncd?'},
+            {'first':'2024-08-10',
+             'last':agg_available.strftime('%Y-%m-%d'),
+             'server':r'https://ncss.hycom.org/thredds/ncss/ESPC-D-V02/{abv}/{yyyy}?'},
             {'first':'2018-12-04',
              'last':'2024-09-04',
              'server':r'https://ncss.hycom.org/thredds/ncss/GLBy0.08/expt_93.0?'},
@@ -1680,7 +1686,7 @@ class _HYCOM(DataSource):
              'server':r'https://ncss.hycom.org/thredds/ncss/GLBv0.08/expt_53.X?'},
         ]
 
-        # variable names used by HYCOM
+        # Variable names used by HYCOM
         self.var_names = {
             'wse' : 'surf_el',
             'u' : 'water_u',
@@ -1688,7 +1694,9 @@ class _HYCOM(DataSource):
             'temp' : 'water_temp',
             'salinity' : 'salinity'
         }
-        
+        # Abbreviations used in URL
+        self.var_abv = {'wse':'ssh', 'u':'u3z','v':'v3z','temp':'t3z','salinity':'s3z'}
+        # Time axis names for each variable
         self.time_names = {
             'wse' : 'time_1hr',
             'u' : 'time_3hr',
@@ -1696,9 +1704,6 @@ class _HYCOM(DataSource):
             'temp' : 'time_3hr',
             'salinity' : 'time_3hr'
         }
-
-        # Initialize DataSource
-        super().__init__(simulation)
 
     def _get_ocean(self, **kwargs):
         """
@@ -1789,8 +1794,16 @@ class _HYCOM(DataSource):
             if (day >= pd.to_datetime(server['first'], utc=True)) \
                 & (day <= pd.to_datetime(server['last'], utc=True)):
 
+                if 'yyyy' in server['server']:
+                    formatted_server = server['server'].format(
+                        yyyy = day.strftime('%Y'),
+                        abv = self.var_abv[variable]
+                    )
+                else:
+                    formatted_server = server['server']
+                
                 url = base_url.format(
-                    server = server['server'],
+                    server = formatted_server,
                     variable = self.var_names[variable],
                     west = bbox[0],
                     east = bbox[1],
