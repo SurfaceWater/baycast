@@ -96,7 +96,7 @@ class IO_GEOM():
         # Delete forcings
         forcing_files = []
         forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','OBS','*.csv')))
-        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','GFS','*.nc')))
+        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','NCEP','*.nc')))
         forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','NARR','*.nc')))
         # forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','HYCOM','*.nc')))
         
