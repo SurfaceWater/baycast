@@ -12,6 +12,7 @@ import scipy
 from . import config
 from . import forcings
 from .data_sources import DataSource
+import subprocess
 
 class IO_GEOM():
     """
