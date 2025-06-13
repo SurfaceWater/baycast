@@ -6,8 +6,8 @@ import os
 #---------------------------------------
 # Miscellaneous
 #---------------------------------------
-_simdir = 'run270b'
 _parentdir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+_simdir = os.path.join(_parentdir,'run270b')
 verbose = False
 
 #----------------------------------------

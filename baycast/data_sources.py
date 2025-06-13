@@ -958,6 +958,46 @@ class _USGS(DataSource):
         else:
             return
 
+    def get_monthly_mean(self, IDs, variable='streamflow'):
+        """
+        Function for computing the historical monthly average of a
+        given variable at a station. Used for gap-filling.
+        
+        **Inputs**
+            IDs (str or list) : USGS Station IDs
+            variable (str) : alias for streamflow or temperature
+        **Outputs**
+            Pandas series of the long-term monthly mean of that variable
+        """
+        variable = variable.replace('_','').lower()
+        # If variable is discharge, compute monthly mean
+        if variable in ['q','flow','streamflow','discharge']:
+            get_00060 = True # flag
+            if config.prefer_filtered_Q:
+                # Check for tidally filtered product
+                try:
+                    df,_ = nwis.get_stats(
+                        sites=IDs, parameterCd='72137', statReportType='monthly', statTypeCd='mean')
+                    if not df.empty:
+                        get_00060 = False # If successful, don't download other product
+                except:
+                    pass
+            # If flag didn't get updated, download normal Q instead
+            if get_00060:
+                df,_ = nwis.get_stats(
+                    sites=IDs, parameterCd='00060', statReportType='monthly', statTypeCd='mean')
+            # Compute monthly mean and convert from cfs to m3/s
+            monthly_mean = df.groupby('month_nu')['mean_va'].mean()*0.028316847
+        # If variable is temperature, compute monthly mean
+        elif variable in ['t','temp','temperature','watertemp','watertemperature']:
+            df,_ = nwis.get_stats(
+                sites=IDs, parameterCd='00010', statReportType='monthly', statTypeCd='mean')
+            monthly_mean = df.groupby('month_nu')['mean_va'].mean()
+        else:
+            print('Variable not recognized, only works for streamflow or temperature')
+            return
+        return monthly_mean
+
 #---------------------------------------------
 # IBWC Gages
 #---------------------------------------------
