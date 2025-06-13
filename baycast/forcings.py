@@ -1370,6 +1370,7 @@ class Fluvial():
         flows = flows.ffill().bfill()
         flows[flows<0] = 0 # Testing to see if this solves nsinks issue
         temps = temps.ffill().bfill()
+        temps = temps.fillna(np.nanmean(temps.values))
 
         # Reshape temps to add salinity=0 everywhere
         msource = np.c_[temps.to_numpy(), np.zeros(temps.shape)].reshape(
@@ -1526,14 +1527,20 @@ class Fluvial():
             for n, gage_ID in enumerate(inflow[keyterm[keyword]]):
                 gage_ID = gage_ID.replace('I','') # Delete I from IBWC gages
                 if '|' not in gage_ID:
-                    # If there's only one option, just find column and add data
-                    gage_col = [col for col in df.columns if gage_ID in col][0]
-                    if n==0:
-                        # Replace NaNs with flow data
-                        data[inflow['name']] = data[inflow['name']].fillna(df[gage_col])
-                    elif n>0 and keyword=='flows':
-                        # Sum over inflows
-                        data[inflow['name']] += df[gage_col]
+                    try:
+                        # If there's only one option, just find column and add data
+                        gage_col = [col for col in df.columns if gage_ID in col][0]
+                        if n==0:
+                            # Replace NaNs with flow data
+                            data[inflow['name']] = data[inflow['name']].fillna(df[gage_col])
+                        elif n>0 and keyword=='flows':
+                            # Sum over inflows
+                            data[inflow['name']] += df[gage_col]
+                    except:
+                        # If data is completely missing, need to initiate gap-filling procedure
+                        print('No data available for gage %s. Using baseline.' % gage_ID)
+                        # TO-DO: Add baseline gapfilling
+                        continue
                 else:
                     # For multiple options, initialize a new container for just that river
                     multiflow = DataSource._initialize_datetime_df(
