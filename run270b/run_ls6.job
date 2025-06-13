@@ -26,4 +26,4 @@ ibrun ./pschism_LS6_Intel_EVAP_VL.cad100e5 8
 python ../sim_forecast_postprocess.py
 
 # Delete slurm files
-rm rundec*
+#rm rundec*

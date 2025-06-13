@@ -931,6 +931,9 @@ class _USGS(DataSource):
                                     parameterCd=paramCd,
                                     start=begin_date.strftime('%Y-%m-%d'),
                                     end=end)
+            # If data is empty, gage is unavailable, skip it
+            if tdata.empty:
+                continue
             # Keep just the first column returned, there may be multiple sensors
             datakey = [k for k in tdata.keys() if k!='site_no' and '_cd' not in k][0]
             tdata = tdata[[datakey]].tz_localize(None)
