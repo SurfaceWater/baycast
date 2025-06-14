@@ -1622,7 +1622,7 @@ class _NARR(DataSource):
             dti = pd.date_range(
                 start=pd.to_datetime('%s-01-01 00:00:00' % begin_date.year),
                 end=pd.to_datetime('%s-01-01 00:00:00' % (int(end_date.year)+1)),
-                freq='Q'
+                freq='Q', tz='UTC'
             )
             # Remove any outside the window
             dti = dti[(dti>begin_date) & (dti<end_date)]
