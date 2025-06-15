@@ -1261,7 +1261,7 @@ class Meteorology():
                 },
                 data_vars = {
                     'lon' : (['ny_grid','nx_grid'], met_dlwrf['lon'].values),
-                    'lat' : (['ny_grid','nx_grid'], met_dlwrf['lon'].values),
+                    'lat' : (['ny_grid','nx_grid'], met_dlwrf['lat'].values),
                     'dlwrf' : (['time','ny_grid','nx_grid'], met_dlwrf['dlwrf'].values),
                     'dswrf' : (['time','ny_grid','nx_grid'], met_dswrf['dswrf'].values)
                 }
