@@ -149,6 +149,11 @@ class Simulation(IO_GEOM, Visualization, Validation):
                             (self.time_end > self.time_now - pd.to_timedelta('62 days')) # Need archived forecast product
         in_hindcast_range = (self.time_start < self.time_now - pd.to_timedelta('31 days')) # Check for NARR
 
+        if in_hindcast_range:
+            try:
+                NARR.get_dataset('meteorology', self, overwrite=overwrite)
+            except:
+                print('NARR download failed')
         if in_forecast_range or in_archive_range:
             try:
                 GFS.get_dataset('meteorology', self, overwrite=overwrite)
@@ -158,11 +163,6 @@ class Simulation(IO_GEOM, Visualization, Validation):
                     NAM.get_dataset('meteorology', self, overwrite=overwrite)
                 except:
                     print('NAM download failed')
-        if in_hindcast_range:
-            try:
-                NARR.get_dataset('meteorology', self, overwrite=overwrite)
-            except:
-                print('NARR download failed')
         if in_archive_range:
             try:
                 # Winds will have been downloaded by GFS, but we also need radiation:

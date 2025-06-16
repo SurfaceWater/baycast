@@ -17,7 +17,7 @@
   ibc = 0 !Baroclinic option
   ibtp = 1 
 
-  rnday = 12 !total run time in days
+  rnday = 2 !total run time in days
   dt = 150. !Time step in sec
 
 ! Grid for WWM (USE_WWM)
@@ -32,7 +32,7 @@
 
 ! Global output controls
   nspool = 48 !output step spool
-  ihfskip = 5760 !stack spool; every ihfskip steps will be put into 1_*, 2_*, etc...
+  ihfskip = 576 !stack spool; every ihfskip steps will be put into 1_*, 2_*, etc...
 /
 
 &OPT
@@ -85,7 +85,7 @@
 ! Starting time
   start_year = 2025 !int
   start_month = 5 !int
-  start_day = 14 !int
+  start_day = 30 !int
   start_hour = 0 !double
   utc_start = 0 !double
 
@@ -760,8 +760,8 @@
 !-----------------------------------------------------------------------
 ! Option for hotstart outputs
 !-----------------------------------------------------------------------
-  nhot = 0 !1: output *_hotstart every 'hotout_write' steps
-  nhot_write = 8640 !must be a multiple of ihfskip if nhot=1
+  nhot = 1 !1: output *_hotstart every 'hotout_write' steps
+  nhot_write = 576 !must be a multiple of ihfskip if nhot=1
 
 !-----------------------------------------------------------------------
 ! Station output option. If iout_sta/=0, need output skip (nspool_sta) and

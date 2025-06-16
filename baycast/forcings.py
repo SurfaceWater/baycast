@@ -712,8 +712,15 @@ class Meteorology():
             Saves to disk the NetCDF files in the sflux folder in the format
             expected by SCHISM.
         """
+        self.met_priority = {'GDAS':1,'GFS':1,'NAM':1,'NARR':1}
+        files = '-'.join(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','*met*.nc')))
+        if any([s in files for s in ['GFS','NAM','GDAS']]) and 'NARR' in files:
+            self.met_priority['NARR'] = 2
+        elif 'NARR' not in files and all([s in files for s in ['GFS','NAM']]):
+            self.met_priority['NAM'] = 2
+
         try:
-            self.reformat_narr()
+            self.reformat_ncep('GDAS')
         except:
             pass
         try:
@@ -721,11 +728,11 @@ class Meteorology():
         except:
             pass
         try:
-            self.reformat_ncep('GDAS')
+            self.reformat_ncep('NAM')
         except:
             pass
         try:
-            self.reformat_ncep('NAM')
+            self.reformat_narr()
         except:
             pass
         files = glob.glob(os.path.join(self.simulation._parentdir,'data','*','sflux*.nc'))
@@ -767,19 +774,19 @@ class Meteorology():
             try:
                 met_air = self._reformat_air_ncep(met, lat, lon, base_date)
                 met_air.to_netcdf(filename.format(
-                    type='air', pri=config.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
+                    type='air', pri=self.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
             except:
                 self.missing_air = True
             try:
                 met_prc = self._reformat_prc_ncep(met, lat, lon, base_date)
                 met_prc.to_netcdf(filename.format(
-                    type='prc', pri=config.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
+                    type='prc', pri=self.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
             except:
                 self.missing_prc = True
             try:
                 met_rad = self._reformat_rad_ncep(met, lat, lon, base_date)
                 met_rad.to_netcdf(filename.format(
-                    type='rad', pri=config.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
+                    type='rad', pri=self.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
             except:
                 self.missing_rad = True
         return
@@ -1158,7 +1165,7 @@ class Meteorology():
                 'license': 'Freely Distributed'
             }
 
-            met_air.to_netcdf(filename.format(n=n+1,pri=config.met_priority['NARR']), unlimited_dims='time')
+            met_air.to_netcdf(filename.format(n=n+1,pri=self.met_priority['NARR']), unlimited_dims='time')
         return
 
     def _reformat_prc_narr(self):
@@ -1237,7 +1244,7 @@ class Meteorology():
                 'license': 'Freely Distributed'
             }
 
-            met_prc.to_netcdf(filename.format(n=n+1, pri=config.met_priority['NARR']), unlimited_dims='time')
+            met_prc.to_netcdf(filename.format(n=n+1, pri=self.met_priority['NARR']), unlimited_dims='time')
         return
 
     def _reformat_rad_narr(self):
@@ -1328,7 +1335,7 @@ class Meteorology():
                 'license': 'Freely Distributed'
             }
 
-            met_rad.to_netcdf(filename.format(n=n+1,pri=config.met_priority['NARR']), unlimited_dims='time')
+            met_rad.to_netcdf(filename.format(n=n+1,pri=self.met_priority['NARR']), unlimited_dims='time')
         return
 
 class Fluvial():
