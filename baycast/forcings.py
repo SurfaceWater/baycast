@@ -1261,7 +1261,7 @@ class Meteorology():
                 },
                 data_vars = {
                     'lon' : (['ny_grid','nx_grid'], met_dlwrf['lon'].values),
-                    'lat' : (['ny_grid','nx_grid'], met_dlwrf['lon'].values),
+                    'lat' : (['ny_grid','nx_grid'], met_dlwrf['lat'].values),
                     'dlwrf' : (['time','ny_grid','nx_grid'], met_dlwrf['dlwrf'].values),
                     'dswrf' : (['time','ny_grid','nx_grid'], met_dswrf['dswrf'].values)
                 }
@@ -1866,24 +1866,25 @@ class Hotstart():
                 if nproc == 0:
                     # Update single-valued variables once
                     for key in ['time','ifile','nsteps_from_cold']:
-                        xrds[key] = hot_file[key]
-                    xrds['iths'] = hot_file['it']
+                        xrds[key].values = hot_file[key].values
+                    xrds['iths'].values = hot_file['it'].values
 
                 # Update element-centered data
                 for key in ['idry_e','we','tr_el']:
-                    xrds[key][elem_glob] = hot_file[key][elem_loc]
+                    xrds[key].values[elem_glob] = hot_file[key].values[elem_loc]
 
                 # Update node-centered data
                 for key in ['idry','eta2','cumsum_eta','q2','xl','dfv','dfh','dfq1','dfq2','tr_nd','tr_nd0']:
-                    xrds[key][node_glob] = hot_file[key][node_loc]
+                    xrds[key].values[node_glob] = hot_file[key].values[node_loc]
 
                 # Update side-centered data
                 for key in ['idry_s','su2','sv2']:
-                    xrds[key][side_glob] = hot_file[key][side_loc]
+                    xrds[key].values[side_glob] = hot_file[key].values[side_loc]
 
             # Save result in folder
-            nhot = int(int(tstep)*self.simulation.timestep/86400)
-            xrds.to_netcdf(os.path.join(folder,'hotstart_{}.nc'.format(nhot)))
+            nhot = int(tstep)*self.simulation.timestep/86400
+            dt = pd.to_timedelta(nhot,'days') + self.simulation.time_start
+            xrds.to_netcdf(os.path.join(folder,'hotstart_{}.nc'.format(dt.strftime('%Y%m%d'))))
             del xrds, hot_file
             # Optionally delete the individual partitions
             if delete_old:
