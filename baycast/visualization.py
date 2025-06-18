@@ -210,7 +210,7 @@ class Visualization():
         if crop is not None:
             plt.axis(crop)
         ax.set_facecolor(self.display_settings[variable]['facecolor'])
-        self._inset_colorbar(ax, bth, 'upper left')
+        self._inset_colorbar(ax, bth, **kwargs)
         if self.display_settings[variable]['show_bnd']:
             ax = self.plot_boundaries(ax, alpha=self.display_settings[variable]['bnd_alpha'])
 
@@ -528,7 +528,7 @@ class Visualization():
         self._inset_colorbar(ax, im, loc)
         return ax
 
-    def _inset_colorbar(self, ax, mappable, loc='lower right'):
+    def _inset_colorbar(self, ax, mappable, loc='upper left', **kwargs):
         """
         Helper function to add an inset colorbar
         """
