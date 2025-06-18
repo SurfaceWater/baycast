@@ -166,7 +166,7 @@ class Visualization():
         return ax
 
     def display_outputs(self, variable, tind=-1, time=None,
-                        vlayer=-1, depth_avg=False, crop=[-97.85,-93.5,25.8,30.2]):
+                        vlayer=-1, depth_avg=False, crop=[-97.85,-93.5,25.8,30.2], **kwargs):
         """
         Function that standardizes the process of displaying model outputs using the
         pre-defined display settings for each variable type. Requires model outputs
@@ -298,7 +298,43 @@ class Visualization():
             time = timestr)
         return titlestr
 
-    def create_gif(self, gif_filename, glob_str, duration=200, delete_files=False, engine='pillow'):
+    def animate_outputs(self, variable, folder, gif_filename=None, interval=3, **kwargs):
+        """
+        Method for looping through model outputs and generating a GIF animation.
+        Any additional settings for self.display_outputs or self.create_gif can be
+        passed to those functions as kwargs.
+
+        **Inputs**
+            variable (str) : The data variable to be animated. String should match one
+                of the keys in the 'display_settings' attribute. 
+            folder (str) : Path to the folder in which to save output images
+            gif_filename (str) : Filename for the animation. If not specified, file will
+                have the same name as the input variable.
+            interval (int) : Step interval of the output images. Since the outputs are
+                generally saved every 2-hours, the default interval of 3 will generate
+                one image every 6 hours. 
+        **Outputs**
+            Saves a GIF in the specified folder.
+        """
+        os.makedirs(folder, exist_ok=True) # create directory
+
+        # Loop through the time axis at the specified interval
+        for tind in range(0,len(self.outputs['time']), interval):
+            # Create an image at that timestep
+            ax = self.display_outputs(variable, tind, **kwargs)
+            # Save the image
+            outfile = os.path.join(folder,'%s_%s.png' % (variable, str(tind).zfill(3)))
+            plt.savefig(outfile, bbox_inches='tight')
+            plt.close('all')
+
+        if gif_filename is None:
+            gif_filename = variable+'.gif'
+        # Generate GIF
+        self.create_gif(gif_filename, os.path.join(folder,'%s_*.png' % variable), **kwargs)
+        return
+
+    def create_gif(self, gif_filename, glob_str, duration=200,
+                   delete_files=False, engine='pillow', **kwargs):
         """
         Method for creating animated GIF images from a stack of model output images.
 
@@ -320,7 +356,7 @@ class Visualization():
         """
         image_filenames = sorted(glob.glob(glob_str))
         gif_filename = os.path.join(os.path.dirname(image_filenames[0]), gif_filename)
-        
+
         if engine=='pillow':
             import PIL
             images = [PIL.Image.open(im) for im in image_filenames]
