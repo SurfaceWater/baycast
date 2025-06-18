@@ -8,3 +8,5 @@ dataretrieval==0.0.0
 shapely
 cmocean
 colorcet
+pillow
+imageio

@@ -753,7 +753,7 @@ class IO_GEOM():
     #------------------------------------------------------------------------------
     # Output file manipulation
     #------------------------------------------------------------------------------
-    def write_hydro_2D_surf(self,folder):
+    def write_hydro_2D_surf(self, folder):
         """
         Function for reformatting SCHISM outputs for the hydrodynamic 2D surface product.
         Product contains water velocity surface layers, water surface and bathymetric
@@ -932,7 +932,7 @@ class IO_GEOM():
             xrds.to_netcdf(filename, encoding=encoding) # Save
         return
 
-    def write_chem_2D_surf(self,folder):
+    def write_chem_2D_surf(self, folder):
         """
         Function for reformatting SCHISM outputs for the chemistry 2D surface product.
         Product contains salinity and temperature surface layers, along with node coordinates
@@ -1065,7 +1065,7 @@ class IO_GEOM():
             xrds.to_netcdf(filename, encoding=encoding) # Save
         return
 
-    def _depth_average(self,data):
+    def _depth_average(self, data):
         """
         Helper function calculates the depth-average of a data array
         Assumes last axis of the data array is the vertical layers
@@ -1077,7 +1077,7 @@ class IO_GEOM():
         depth_int_data = np.trapz(data, self.sigma, axis=-1)
         return depth_int_data.astype(np.float32)
 
-    def write_hydro_2D_depth(self,folder):
+    def write_hydro_2D_depth(self, folder):
         """
         Function for reformatting SCHISM outputs for the hydrodynamic 2D depth-averaged
         product. Product contains water velocity, water surface and bathymetric
@@ -1258,7 +1258,7 @@ class IO_GEOM():
             xrds.to_netcdf(filename, encoding=encoding) # Save
         return
 
-    def write_chem_2D_depth(self,folder):
+    def write_chem_2D_depth(self, folder):
         """
         Function for reformatting SCHISM outputs for the chemistry 2D depth-averaged product.
         Product contains salinity and temperature, along with node coordinates
@@ -1743,6 +1743,16 @@ class IO_GEOM():
             encoding = {var: comp for var in xrds.data_vars}
             xrds.to_netcdf(filename, encoding=encoding) # Save
         return
+
+    def load_outputs(self, folder):
+        """
+        Function stores a memory-efficient attribute named "outputs" for
+        accessing the model outputs in the specified folder.
+        """
+        outfiles = glob.glob(os.path.join(folder,'*_3D_*.nc'))
+        self.outputs = xr.open_mfdataset(outfiles, data_vars='minimal')
+        return
+
 
     def backup_files(self):
         """
