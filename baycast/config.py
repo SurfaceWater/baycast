@@ -455,6 +455,33 @@ inflow_settings = [
     }
 ]
 
+display_settings = {
+    'bathy' : {
+        'cmap':'cmo.deep_r', 'vmin':-25, 'vmax':0, 'facecolor':'whitesmoke',
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Bathymetry Elevation', 'units':'m NAVD88'},
+    'salinity' : {
+        'cmap':'cmo.haline', 'vmin':0, 'vmax':36, 'facecolor':'whitesmoke',
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Salinity', 'units':'ppt'},
+    'temperature' : {
+        'cmap':'RdBu_r', 'vmin':10, 'vmax':32, 'facecolor':'slategrey',
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Water Temperature', 'units':'$^\circ C$'},
+    'wse' : {
+        'cmap':'cmo.ice', 'vmin':-0.4, 'vmax':0.6, 'facecolor':'gainsboro',
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Water Surface Elevation', 'units':'m NAVD88'},
+    'currents' : {
+        'cmap':'magma', 'vmin':0, 'vmax':0.75, 'facecolor':'gainsboro',
+        'show_bnd':False, 'bnd_alpha':1, 'label':'Current Speed', 'units':'m/s'},
+    'w' : {
+        'cmap':'seismic', 'vmin':-1e-3, 'vmax':1e-3, 'facecolor':'gainsboro',
+        'show_bnd':True, 'bnd_alpha':0.2, 'label':'Vertical Velocity', 'units':'m/s'},
+    'u' : {
+        'cmap':'seismic', 'vmin':-0.75, 'vmax':0.75, 'facecolor':'silver',
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Eastward (X) Velocity', 'units':'m/s'},
+    'v' : {
+        'cmap':'seismic', 'vmin':-0.75, 'vmax':0.75, 'facecolor':'silver',
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Northward (Y) Velocity', 'units':'m/s'}
+}
+
 #---------------------------------------
 # Validation
 #---------------------------------------

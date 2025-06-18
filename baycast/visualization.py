@@ -6,7 +6,7 @@ import os
 import numpy as np
 import matplotlib
 import matplotlib.pyplot as plt
-# import cmocean
+import cmocean
 # import colorcet as cc
 from . import forcings
 from .data_sources import DataSource
@@ -21,6 +21,7 @@ class Visualization():
         """
         Abstract base class for all plotting and visualization functions
         """
+        self.display_settings = config.display_settings
         self.bound_texas = [-97.85, -93.5, 25.8, 30.2]
         self.bound_sab = [-94.2, -93.6, 29.5, 30.2]
         self.bound_galv = [-95.3, -94.3, 28.95, 29.95]
@@ -46,7 +47,6 @@ class Visualization():
         **Outputs**
             Creates a nice-looking plot showing model bathymetry and mesh
         """
-        import cmocean
         import warnings # Suppress MaskedArray warning
         warnings.filterwarnings("ignore", category=UserWarning)
 
@@ -84,19 +84,13 @@ class Visualization():
             plt.axis(crop)
 
         # Plot model boundaries
-        for n, bound in enumerate(self.ilbn):
-            if n==0:
-                bound = np.array(bound.tolist() + self.iobn[0].tolist())
-            ax.plot(self.x[bound], self.y[bound], '-k', linewidth=1.5, alpha=0.9, zorder=1)
-            ax.plot([self.x[bound[-1]],self.x[bound[0]]],
-                    [self.y[bound[-1]],self.y[bound[0]]],
-                    '-k', linewidth=1.5, alpha=0.9, zorder=1)
+        ax = self.plot_boundaries(ax)
 
         # Generate a small colorbar inset for the bathy
         if colorbar:
             self._inset_colorbar(ax, bth, loc)
         return ax
-    
+
     def _hillshade(self, azimuth=315, angle_altitude=45):
         """
         Function for computing hillshade on an unstructured mesh.
@@ -146,9 +140,163 @@ class Visualization():
         # Compute hillshade
         shaded = ((np.cos(altituderad)*np.cos(slope)) + \
             (np.sin(altituderad)*np.sin(slope)*np.cos(azimuthrad - aspect)))
-
         return shaded
-    
+
+    def plot_boundaries(self, ax=None, fmtcd='-k', linewidth=1.5, alpha=0.9, zorder=1):
+        """
+        Helper function for plotting the boundaries of the model mesh
+        """
+        if ax is None:
+            # Generate plot
+            if len(plt.get_fignums()) < 1:
+                # Create new figure axes if none are open
+                fig, ax = plt.subplots(1, 1, figsize=(15, 15), dpi=300)
+            else:
+                ax = plt.gca()  # Otherwise grab existing
+                
+        # Plot model boundaries
+        for n, bound in enumerate(self.ilbn):
+            if n==0:
+                bound = np.array(bound.tolist() + self.iobn[0].tolist())
+            ax.plot(self.x[bound], self.y[bound], fmtcd, linewidth=linewidth, alpha=alpha, zorder=zorder)
+            ax.plot([self.x[bound[-1]],self.x[bound[0]]],
+                    [self.y[bound[-1]],self.y[bound[0]]],
+                    fmtcd, linewidth=linewidth, alpha=alpha, zorder=zorder)
+        return ax
+
+    def display_outputs(self, variable, tind=-1, time=None,
+                        vlayer=-1, depth_avg=False, crop=[-97.85,-93.5,25.8,30.2]):
+        """
+        Function that standardizes the process of displaying model outputs using the
+        pre-defined display settings for each variable type. Requires model outputs
+        to have been loaded into the 'self.outputs' attribute (self.load_outputs)
+
+        **Inputs**
+            variable (str) : The data variable to be displayed. String should match one
+                of the keys in the 'display_settings' attribute. 
+            tind (int) : Index of the time axis to be displayed (default = last). If 'time'
+                is specified, 'tind' is ignored.
+            time (str) : Specific time in UTC to be displayed; format should match expectations
+                of pandas.to_datetime, preferably '%Y-%m-%d %H:%M:%S'. Nearest time value returned,
+                there is no interpolation performed. If specified, 'tind' is ignored.
+            vlayer (int) : Index (0-46) of the vertical layer to be displayed (default = surface).
+                If 'depth_avg' is True, 'vlayer' is ignored.
+            depth_avg (bool) : If true, displays the depth-averaged value of the specified
+                variable instead of just one layer (default = False).
+            crop (list or None) : Optionally crop the image to the given extent (default = Texas).
+        **Outputs**
+            Displays the requested model data and returns the matplotlib.pyplot.axes object.
+        """
+        # Grab the relevant data product at the specified time/layer/etc
+        data = self.find_outputs(variable, tind, time, vlayer, depth_avg)
+
+        # Generate plot
+        if len(plt.get_fignums()) < 1:
+            # Create new figure axes if none are open
+            fig, ax = plt.subplots(1, 1, figsize=(10, 10), dpi=300)
+        else:
+            ax = plt.gca()  # Otherwise grab existing
+
+        # Display the data
+        bth = ax.tripcolor(
+            self.x, self.y, self.trimesh, data, zorder=2, shading='gouraud',
+            vmin=self.display_settings[variable]['vmin'], 
+            vmax=self.display_settings[variable]['vmax'], 
+            cmap=self.display_settings[variable]['cmap'])
+
+        # Apply figure settings
+        plt.axis('scaled')
+        if crop is not None:
+            plt.axis(crop)
+        ax.set_facecolor(self.display_settings[variable]['facecolor'])
+        self._inset_colorbar(ax, bth, 'upper left')
+        if self.display_settings[variable]['show_bnd']:
+            ax = self.plot_boundaries(ax, alpha=self.display_settings[variable]['bnd_alpha'])
+
+        # Generate an appropriate title for the image
+        titlestr = self._create_title(variable, tind, vlayer, depth_avg)
+        title = ax.set_title(titlestr)
+        return ax
+
+    def find_outputs(self, variable, tind=-1, time=None, vlayer=-1, depth_avg=False):
+        """
+        Convenience function for locating the requested data product for display purposes.
+
+        **Inputs**
+            variable (str) : The data variable to be displayed. String should match one
+                of the keys in the 'display_settings' attribute. 
+            tind (int) : Index of the time axis to be displayed (default = last). If 'time'
+                is specified, 'tind' is ignored.
+            time (str) : Specific time in UTC to be displayed; format should match expectations
+                of pandas.to_datetime, preferably '%Y-%m-%d %H:%M:%S'. Nearest time value returned,
+                there is no interpolation performed. If specified, 'tind' is ignored.
+            vlayer (int) : Index (0-46) of the vertical layer to be displayed (default = surface).
+                If 'depth_avg' is True, 'vlayer' is ignored.
+            depth_avg (bool) : If true, displays the depth-averaged value of the specified
+                variable instead of just one layer (default = False).
+        **Outputs**
+            Returns the appropriate slice/transformation of the self.outputs array
+        """
+        # If specified time is given, find the nearest slice in the data array. 
+        if time is not None:
+            tind = int(np.argmin(abs(pd.to_datetime(self.outputs['time']) - pd.to_datetime(time))))
+
+        # Find the appropriate time slice, vlayer, or depth-average
+        if variable == 'bathy':
+            data = self.bathy
+        elif variable == 'wse':
+            data = self.outputs[variable][tind,:]
+        elif variable == 'currents':
+            if depth_avg is True:
+                data = self._depth_average(np.sqrt(self.outputs['u'][tind,:,:]**2 + self.outputs['v'][tind,:,:]**2))
+            else:
+                data = np.sqrt(self.outputs['u'][tind,:,vlayer]**2 + self.outputs['v'][tind,:,vlayer]**2)
+        else:
+            if depth_avg is True:
+                data = self._depth_average(self.outputs[variable][tind,:,:])
+            else:
+                data = self.outputs[variable][tind,:,vlayer]
+        return data
+
+    def _create_title(self, variable, tind, vlayer, depth_avg):
+        """
+        Convenience function for creating an appropriate title for output maps.
+
+        **Inputs**
+            variable (str) : The data variable to be displayed. String should match one
+                of the keys in the 'display_settings' attribute. 
+            tind (int) : Index of the time axis to be displayed (default = last). If 'time'
+                is specified, 'tind' is ignored.
+            vlayer (int) : Index (0-46) of the vertical layer to be displayed (default = surface).
+                If 'depth_avg' is True, 'vlayer' is ignored.
+            depth_avg (bool) : If true, displays the depth-averaged value of the specified
+                variable instead of just one layer (default = False).
+        **Outputs**
+            Returns an appropriate title string
+        """
+        # Base str to be filled with details
+        titlestr = r'{label}{qualifier} [{units}]{time}'
+
+        timestr = ' ({time} UTC)'.format(time=self.outputs['time'][tind].dt.strftime('%Y-%m-%d-H%H').values)
+        if variable == 'bathy':
+            qualifier = ''
+            timestr = ''
+        elif variable == 'wse':
+            qualifier = ''
+        elif depth_avg is True:
+            qualifier = ', Depth Averaged'
+        elif (vlayer % 47 == 46):
+            qualifier = ', Surface'
+        else:
+            qualifier = ', Layer %s ' % (vlayer % 47)
+
+        titlestr = titlestr.format(
+            label = self.display_settings[variable]['label'],
+            qualifier = qualifier,
+            units = self.display_settings[variable]['units'],
+            time = timestr)
+        return titlestr
+
     def show_forcings(self, legend=True, save=True, display=True,
                       legend_kwargs=dict()):
         """
