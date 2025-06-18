@@ -3,6 +3,7 @@
 Script houses the abstract base class for all visualization
 """
 import os
+import glob
 import numpy as np
 import matplotlib
 import matplotlib.pyplot as plt
@@ -296,6 +297,47 @@ class Visualization():
             units = self.display_settings[variable]['units'],
             time = timestr)
         return titlestr
+
+    def create_gif(self, gif_filename, glob_str, duration=200, delete_files=False, engine='pillow'):
+        """
+        Method for creating animated GIF images from a stack of model output images.
+
+        **Inputs**
+            gif_filename (str) : The filename of the output GIF. Automatically saved in
+                same folder as input images
+            glob_str (str) : String identifying the path to the input images, in a 
+                format appropriate for glob (i.e. wildcards are allowed)
+            duration (float) : Duration time (in milliseconds) for each frame in the animation.
+                Recommended values are around 100-300. 
+            delete_files (bool) : If true, the input images will be deleted after the image is
+                generated (default = False)
+            engine (str) : Either 'pillow' or 'imageio'; specifies which approach to use for
+                GIF creation. 'pillow' discretizes the colors in a way that better preserves
+                the full colorbar, but creates a contour-like effect over the image; 'imageio'
+                creates a smoother image, but often creates the illusion of an unstable colorbar.
+        **Outputs**
+            Saves a GIF in the same folder as the input images.
+        """
+        image_filenames = sorted(glob.glob(glob_str))
+        gif_filename = os.path.join(os.path.dirname(image_filenames[0]), gif_filename)
+        
+        if engine=='pillow':
+            import PIL
+            images = [PIL.Image.open(im) for im in image_filenames]
+            images[0].save(gif_filename,
+                   save_all=True, append_images=images[1:], 
+                   duration=duration, loop=0)
+        elif engine=='imageio':
+            import imageio
+            with imageio.get_writer(gif_filename, duration=duration/1000) as writer:
+                for filename in image_filenames:
+                    image = imageio.imread(filename)
+                    writer.append_data(image)
+        else:
+            raise ValueError("Engine not recognized. Options are 'pillow' and 'imageio'")
+        if delete_files:
+            [os.remove(f) for f in image_filenames]
+        return
 
     def show_forcings(self, legend=True, save=True, display=True,
                       legend_kwargs=dict()):
