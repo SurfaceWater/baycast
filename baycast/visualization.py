@@ -249,9 +249,9 @@ class Visualization():
             data = self.outputs[variable][tind,:]
         elif variable == 'currents':
             if depth_avg is True:
-                data = self._depth_average(np.sqrt(self.outputs['u'][tind,:,:]**2 + self.outputs['v'][tind,:,:]**2))
+                data = self._depth_average(np.hypot(self.outputs['u'][tind,:,:], self.outputs['v'][tind,:,:]))
             else:
-                data = np.sqrt(self.outputs['u'][tind,:,vlayer]**2 + self.outputs['v'][tind,:,vlayer]**2)
+                data = np.hypot(self.outputs['u'][tind,:,vlayer], self.outputs['v'][tind,:,vlayer])
         else:
             if depth_avg is True:
                 data = self._depth_average(self.outputs[variable][tind,:,:])
