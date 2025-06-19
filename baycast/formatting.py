@@ -501,29 +501,26 @@ class IO_GEOM():
         top = max(self.y)+buffer
         return left, right, bottom, top
 
-    def interp_from_grid(self, variable, coordinates, time_ind=-1):
+    def interp_from_grid(self, coordinates, data=None, **kwargs):
         """
-        Function for linearly interpolating outputs at any locations inside the model domain
+        Function for interpolating data from the model mesh to arbitrary coordinates.
+        Data array is optional, kwargs are passed to self.find_outputs
         
         **Inputs**
-            variable (str) : Name of data variable for interpolation. Current acceptable
-                options are 'bathy', 'wse', 'depth', 'vel', 'uvel', 'vvel'
             coordinates (list or tuple) : Coordinates at which to interpolate;
                 accepts single (x,y) or many [(x1,y1),(x2,y2)]
-            time_ind (int) : Optionally specify time index at which to grab data,
-                only used if variable is a time-series. Defaults to last index.
+            data (array or None) : Data array from which to interpolate
         **Outputs**
             values (np.ndarray) : Array of interpolated values, same length as coordinates
         """
         import matplotlib
         
         # Grab relevant data variable at specified time
-        if variable == 'bathy':
-            data = self.bathy
-        else:
-            data = self.output[variable][time_ind,:]
-        
+        if data is None:
+            data = self.find_outputs(**kwargs)
+
         # Build interpolation function
+        triang = matplotlib.tri.Triangulation(self.x, self.y, self.trimesh)
         tri_interp = matplotlib.tri.LinearTriInterpolator(self.triang, data)
         
         # Process coordinate information
@@ -545,8 +542,11 @@ class IO_GEOM():
                        cellsize=30, n_nearest=5, power=4,
                        offsets=None, buffer=1):
         """
+        Function for interpolating data from arbitrary coordinates to the model mesh.
+        Not yet updated.
+        
         Simple wrapper function that applies inverse-path-distance-weighted
-        interpolation to a txblend model geometry
+        interpolation to model geometry
         """
         import ipdw
 

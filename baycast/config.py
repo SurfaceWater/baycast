@@ -24,7 +24,7 @@ timestep = 150 # Model timestep in seconds (default 150)
 nspool = 48 # Save data into output file every N timesteps (48*150 = save data every 2 hours)
 ihfskip = 576 # Save new output file every N timesteps (576*150 = new NetCDF file every day)
 write_hotstart = True # Whether to write new hotstart files
-nhot_write = 576 # Save new hotstart file every N timesteps (576*150 = new hotstart file every day)
+nhot_write = 5760 # Save new hotstart file every N timesteps (576*150 = new hotstart file every day)
 
 #---------------------------------------
 # Environmental
