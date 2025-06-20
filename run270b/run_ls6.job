@@ -17,7 +17,7 @@
 
 # Pre-process model
 conda activate spill
-python ../sim_forecast_preprocess.py
+#python ../sim_forecast_preprocess.py
 
 # Launch MPI code and specify # of scribes (default=8)
 ibrun ./pschism_LS6_Intel_EVAP_VL.cad100e5 8
