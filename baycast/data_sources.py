@@ -1606,7 +1606,7 @@ class _NARR(DataSource):
         filename_raw = os.path.join(self.simulation._parentdir,'data','NARR',basename_raw)
 
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start #- pd.Timedelta('1 day')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:
@@ -1625,7 +1625,7 @@ class _NARR(DataSource):
                 freq='Q', tz='UTC'
             )
             # Remove any outside the window
-            dti = dti[(dti>begin_date) & (dti<end_date)]
+            dti = dti[(dti>=begin_date) & (dti<=end_date)]
             # Reduce from 3-months to 6-months, and add one day to align with start of quarters
             dti = [begin_date] + [d+pd.to_timedelta('1 day') for d in dti if d.month in (6,12)] + [end_date]
             dti = [d.strftime('%Y-%m-%dT%H:%M:%SZ') for d in dti] # Format strings
