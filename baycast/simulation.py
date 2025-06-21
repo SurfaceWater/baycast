@@ -225,7 +225,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
             print('Simulation complete!')
         return
 
-    def postprocess(self):
+    def postprocess(self, delete_old=True):
         """
         Convenience wrapper which handles all necessary model post-processing,
         including loading all model information and simulation outputs into memory,
@@ -240,7 +240,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         # Merge hotstart files
         try:
-            self.hotstart.merge_hotstart_files(self._outdir)
+            self.hotstart.merge_hotstart_files(self._outdir, delete_old)
         except:
             print('Failed to merge hotstart outputs')
         
