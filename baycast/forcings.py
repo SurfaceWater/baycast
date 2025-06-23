@@ -317,7 +317,7 @@ class Ocean():
         hycom_files = glob.glob(hdir)
 
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_start
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         end_date = self.simulation.time_end + pd.Timedelta('1 day')
 
         # Filter only files within valid time range
@@ -382,7 +382,7 @@ class Ocean():
             for target_time in dti.index:
                 try:
                     # Find the time index in the HYCOM data
-                    tt = int(np.argwhere(hycom_times==target_time))
+                    tt = int(np.argwhere(abs(hycom_times - target_time) < pd.to_timedelta('1 min')))
                     ts_interp['time'].append(tt)
 
                     # for each variable in that filename
