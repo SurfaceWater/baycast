@@ -202,11 +202,11 @@ class Simulation(IO_GEOM, Visualization, Validation):
             self.meteorology
         ]
         for force in forces:
-            try:
-                force.generate()
-            except Exception as ec:
-                print ('Failed to generate %s forcing with following error:' % str(force))
-                print(ec)
+            # try:
+            force.generate()
+            # except Exception as ec:
+                # print ('Failed to generate %s forcing with following error:' % str(force))
+                # print(ec)
         if self.hotstart_from_HYCOM:
             self.hotstart.generate()
         return
@@ -225,7 +225,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
             print('Simulation complete!')
         return
 
-    def postprocess(self):
+    def postprocess(self, delete_old=True):
         """
         Convenience wrapper which handles all necessary model post-processing,
         including loading all model information and simulation outputs into memory,
@@ -240,7 +240,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         # Merge hotstart files
         try:
-            self.hotstart.merge_hotstart_files(self._outdir)
+            self.hotstart.merge_hotstart_files(self._outdir, delete_old)
         except:
             print('Failed to merge hotstart outputs')
         
