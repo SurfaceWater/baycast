@@ -210,7 +210,7 @@ class _NOAA(DataSource):
                         begin_date=begin_date.strftime('%Y%m%d %H:%M'),
                         end_date=end_date.strftime('%Y%m%d %H:%M'),
                         product=product,
-                        datum=config.datum,
+                        datum=config.validation_datum,
                         units=config.units,
                         time_zone="gmt")
                 except:
@@ -299,7 +299,7 @@ class _NOAA(DataSource):
                     begin_date=begin_date.strftime('%Y%m%d %H:%M'),
                     end_date=end_date.strftime('%Y%m%d %H:%M'),
                     product="predictions",
-                    datum=config.datum,
+                    datum=config.validation_datum,
                     interval='h',
                     units=config.units,
                     time_zone="gmt")

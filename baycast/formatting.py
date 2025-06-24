@@ -817,9 +817,9 @@ class IO_GEOM():
                     'time' : (['time'], time_asfloat)
                 },
                 data_vars = {
-                    'u' : (['time','node'], uvel['horizontalVelX'].values[inday_idx,:,-1]),
-                    'v' : (['time','node'], vvel['horizontalVelY'].values[inday_idx,:,-1]),
-                    'wse' : (['time','node'], wse['elevation'].values[inday_idx,:]),
+                    'u' : (['time','node'], uvel['horizontalVelX'][inday_idx,:,-1].values),
+                    'v' : (['time','node'], vvel['horizontalVelY'][inday_idx,:,-1].values),
+                    'wse' : (['time','node'], wse['elevation'][inday_idx,:].values),
                     'bathy' : (['node'], self.bathy.astype(np.float32)),
                     'bnd' : (['nbnd','four'], bnd),
                     'nv' : (['three','elem_3'], self.trimesh.T+1)
@@ -978,8 +978,8 @@ class IO_GEOM():
                     'time' : (['time'], time_asfloat)
                 },
                 data_vars = {
-                    'salinity' : (['time','node'], salt['salinity'].values[inday_idx,:,-1]),
-                    'temperature' : (['time','node'], temp['temperature'].values[inday_idx,:,-1]),
+                    'salinity' : (['time','node'], salt['salinity'][inday_idx,:,-1].values),
+                    'temperature' : (['time','node'], temp['temperature'][inday_idx,:,-1].values),
                     'nv' : (['three','elem_3'], self.trimesh.T+1)
                 }
             )
@@ -1142,10 +1142,10 @@ class IO_GEOM():
                 },
                 data_vars = {
                     'u' : (['time','node'], self._depth_average(
-                        uvel['horizontalVelX'].values[inday_idx,:,:])),
+                        uvel['horizontalVelX'][inday_idx,:,:].values)),
                     'v' : (['time','node'], self._depth_average(
-                        vvel['horizontalVelY'].values[inday_idx,:,:])),
-                    'wse' : (['time','node'], wse['elevation'].values[inday_idx,:]),
+                        vvel['horizontalVelY'][inday_idx,:,:].values)),
+                    'wse' : (['time','node'], wse['elevation'][inday_idx,:].values),
                     'bathy' : (['node'], self.bathy.astype(np.float32)),
                     'bnd' : (['nbnd','four'], bnd),
                     'nv' : (['three','elem_3'], self.trimesh.T+1)
@@ -1306,9 +1306,9 @@ class IO_GEOM():
                 },
                 data_vars = {
                     'salinity' : (['time','node'], self._depth_average(
-                        salt['salinity'].values[inday_idx,:,:])),
+                        salt['salinity'][inday_idx,:,:].values)),
                     'temperature' : (['time','node'], self._depth_average(
-                        temp['temperature'].values[inday_idx,:,:])),
+                        temp['temperature'][inday_idx,:,:].values)),
                     'nv' : (['three','elem_3'], self.trimesh.T+1)
                 }
             )
@@ -1446,10 +1446,10 @@ class IO_GEOM():
                     'time' : (['time'], time_asfloat)
                 },
                 data_vars = {
-                    'u' : (['time','node','nvrt'], uvel['horizontalVelX'].values[inday_idx,:,:]),
-                    'v' : (['time','node','nvrt'], vvel['horizontalVelY'].values[inday_idx,:,:]),
-                    'w' : (['time','node','nvrt'], wvel['verticalVelocity'].values[inday_idx,:,:]),
-                    'wse' : (['time','node'], wse['elevation'].values[inday_idx,:]),
+                    'u' : (['time','node','nvrt'], uvel['horizontalVelX'][inday_idx,:,:].values),
+                    'v' : (['time','node','nvrt'], vvel['horizontalVelY'][inday_idx,:,:].values),
+                    'w' : (['time','node','nvrt'], wvel['verticalVelocity'][inday_idx,:,:].values),
+                    'wse' : (['time','node'], wse['elevation'][inday_idx,:].values),
                     'bathy' : (['node'], self.bathy.astype(np.float32)),
                     'mesh' : (['four','elem'], self.mesh.T+1)
                 }
@@ -1626,9 +1626,9 @@ class IO_GEOM():
                     'time' : (['time'], time_asfloat)
                 },
                 data_vars = {
-                    'salinity' : (['time','node','nvrt'], salt['salinity'].values[inday_idx,:,:]),
-                    'temperature' : (['time','node','nvrt'], temp['temperature'].values[inday_idx,:,:]),
-                    'wse' : (['time','node'], wse['elevation'].values[inday_idx,:]),
+                    'salinity' : (['time','node','nvrt'], salt['salinity'][inday_idx,:,:].values),
+                    'temperature' : (['time','node','nvrt'], temp['temperature'][inday_idx,:,:].values),
+                    'wse' : (['time','node'], wse['elevation'][inday_idx,:].values),
                     'bathy' : (['node'], self.bathy.astype(np.float32)),
                     'mesh' : (['four','elem'], self.mesh.T+1)
                 }
@@ -1751,8 +1751,9 @@ class IO_GEOM():
         """
         outfiles = glob.glob(os.path.join(folder,'*_3D_*.nc'))
         self.outputs = xr.open_mfdataset(outfiles, data_vars='minimal')
+        # Also read datum shift factor for validation
+        self.read_gr3('navd_to_msl')
         return
-
 
     def backup_files(self):
         """
