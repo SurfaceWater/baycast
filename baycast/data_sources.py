@@ -1803,11 +1803,11 @@ class _HYCOM(DataSource):
                     break
                 except:
                     print('HYCOM download failed for variable %s on date %s' % (var, day))
-                    print('Trying again in 30 seconds')
-                    time.sleep(30)
+                    print('Trying again in a minute')
+                    time.sleep(60)
                     continue
             else:
-                raise RuntimeError('HYCOM download failed after multiple attempts')
+                raise RuntimeError('HYCOM download failed for variable %s on day %s after multiple attempts' % (var, day.strftime('%Y-%m-%d')))
             # Fix time-axis name to be consistent across downloads
             with xr.open_dataset(filename_var) as xrds:
                 time_name = xrds[self.var_names[var]].dims[0]
@@ -1826,10 +1826,15 @@ class _HYCOM(DataSource):
         base_url = r'{server}var={variable}' + \
             '&north={north}&west={west}&east={east}&south={south}' +\
             '&disableProjSubset=on&horizStride=1' + \
-            '&time_start={day}T00%3A00%3A00Z&time_end={day}T23%3A00%3A00Z' + \
+            '&time_start={day_start}T00%3A00%3A00Z&time_end={day_end}T23%3A00%3A00Z' + \
             '&addLatLon=true&accept=netcdf'
 
         day = pd.to_datetime(date)
+        # If it's NYE, extend the request to catch missing data for the year change
+        if (day.month==12) and (day.day==31):
+            day_end = day + pd.to_timedelta('1 day')
+        else:
+            day_end = day
         bbox = self.simulation.get_bbox(buffer=1)
         bbox = [round(b) for b in bbox]
 
@@ -1852,7 +1857,8 @@ class _HYCOM(DataSource):
                     east = bbox[1],
                     south = bbox[2],
                     north = bbox[3],
-                    day = day.strftime('%Y-%m-%d')
+                    day_start = day.strftime('%Y-%m-%d'),
+                    day_end = day_end.strftime('%Y-%m-%d')
                 )
                 return fr"{url}"
         else:
