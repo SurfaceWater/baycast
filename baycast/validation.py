@@ -85,8 +85,11 @@ class Validation():
                     #-------------------------------
                     dt = pd.to_datetime(self.output['time']).tz_localize(None)
                     # Create dataframe for modeled wse
+                    datum_shift = 0
+                    if config.validation_datum != config.datum:
+                        datum_shift = self.navd_to_msl[idx]
                     model_wse = pd.DataFrame({'datetime':dt,
-                        ID:self.output['wse'][:,idx]}).set_index('datetime')
+                        ID:self.output['wse'][:,idx] + datum_shift}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_timeseries(ID, wse, model_wse)
                     if save_data:
@@ -118,7 +121,7 @@ class Validation():
                         # Show full model simulation window
                         plt.xlim([self.time_start, self.time_end])
                     plt.legend(['Observations','Modeled'], loc='upper left')
-                    plt.ylabel('Water Level [m NAVD88]')
+                    plt.ylabel('Water Level [m %s]' % config.validation_datum)
 
                     # Optionally save to disk or display plot
                     outfile = os.path.join(self._validation_dir, 'wse_NOAA_%s_%s.jpeg' % (
@@ -148,7 +151,7 @@ class Validation():
             print('Found %s NOAA stations near %s for validation' % (counter, self.system))
         return successful_IDs
 
-    def validate_wse_USGS(self, buffer=4120, display=False,
+    def validate_wse_USGS(self, buffer=0.02, display=False,
                           save=True, crop_to_overlap=False,
                           save_data=False):
         """
@@ -165,7 +168,7 @@ class Validation():
             reset_verbose = False
 
         # Determine model bounding box
-        left, right, bottom, top = self.get_bbox(buffer=buffer)
+        left, right, bottom, top = self.bound_texas  # self.get_bbox(buffer=buffer)
         # USGS throws error if more than 6 digits included
         bbox = [round(l,6) for l in [left, bottom, right, top]]
 
@@ -178,12 +181,6 @@ class Validation():
         IDs = sites['site_no'].to_list()
         successful_IDs = []
 
-        # Use appropriate model output
-        if self.use_outflw1:
-            model_data = self.outflw1
-        else:
-            model_data = self.output
-
         # Loop through IDs and plot each gage
         counter = 0
         for n, ID in enumerate(sites['site_no']):
@@ -195,25 +192,8 @@ class Validation():
                 #-----------------------------------------------------------
                 # Find obs coordinates, determine which model node to use
                 #-----------------------------------------------------------
-                # Get station x,y coodinates in UTM from station lat,lon
-                stx, sty, _, _ = utm.from_latlon(
-                    sites['dec_lat_va'][n], sites['dec_long_va'][n],
-                    force_zone_number=self.UTM_zone, force_zone_letter='N')
-                idx = self.nearest_node([stx, sty]) # Find nearest model node
-                if self.use_outflw1:
-                    try:
-                        # idx is actual node index, nidx is array index for that node in outflw1
-                        nidx = int(np.argwhere(self.outflw1['node']==idx)[0])
-                    except:
-                        if reset_verbose:
-                            print('Check node unavailable for station %s, add "%s" to check nodes' % (ID, idx+1))
-                            print('Trying nearest check node')
-                        # Try using the nearest check node
-                        idx = self.nearest_check_node([stx, sty])
-                        nidx = int(np.argwhere(self.outflw1['node']==idx)[0])
-                else:
-                    # if not using outflw1, nidx and idx are the same thing
-                    nidx = idx
+                stx, sty = sites['dec_long_va'][n], sites['dec_lat_va'][n]
+                idx = self.nearest_node([[stx, sty]])[0] # Find nearest model node
                 # Distance from station to nearest model node
                 dist = np.sqrt((self.x[idx] - stx)**2 + (self.y[idx] - sty)**2)
 
@@ -231,14 +211,13 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = (self.time_start + pd.to_timedelta(
-                        model_data['time'], 'hours')).tz_localize(None)
+                    dt = pd.to_datetime(self.output['time']).tz_localize(None)
 
                     # Loop through sensors available at this gage to find best one
                     for code in codes:
                         # Create dataframe for modeled wse
                         model_wse = pd.DataFrame({'datetime':dt,
-                            code:model_data['wse'][:,nidx]}).set_index('datetime')
+                            code:self.output['wse'][:,idx]}).set_index('datetime')
 
                         # Save some validation metadata
                         self.stats.add_metadata(code,
@@ -278,7 +257,7 @@ class Validation():
                             # Observed (under some miscellaneous parameter code)
                             plt.plot(wse.index, wse[code] + self.stats.df.loc[codes[n],'bias'],
                                      'k', label='Observations')
-                    plt.plot(dt, model_data['wse'][:,nidx], 'r', label='Modeled', alpha=0.9)
+                    plt.plot(dt, self.output['wse'][:,idx], 'r', label='Modeled', alpha=0.9)
                     # Add some details/formatting
                     plt.title('USGS Gage %s' % (best))
                     if crop_to_overlap:
@@ -289,7 +268,7 @@ class Validation():
                         # Show full model simulation window
                         plt.xlim([self.time_start, self.time_end])
                     plt.legend(loc='upper left')
-                    plt.ylabel('Water Level [ft, relative]')
+                    plt.ylabel('Water Level [m, relative]')
 
                     # Optionally save to disk or display plot
                     outfile = os.path.join(self._validation_dir, 'wse_USGS_%s_%s.jpeg' % (
@@ -320,7 +299,7 @@ class Validation():
 
         return successful_IDs
 
-    def validate_currents_NOAA(self, buffer=500, display=False, save=True, 
+    def validate_currents_NOAA(self, buffer=0.01, display=False, save=True, 
                                crop_to_overlap=False, save_data=False):
         """
         Function to compare observed and modeled currents
@@ -336,7 +315,7 @@ class Validation():
             reset_verbose = False
 
         # Determine model bounding box
-        left, right, bottom, top = self.get_bbox(buffer=buffer)
+        left, right, bottom, top = self.bound_texas # self.get_bbox(buffer=buffer)
 
         # Find all tidal stations inside that bounding box
         IDs = NOAA.get_stations_from_bbox(
@@ -346,12 +325,6 @@ class Validation():
                 [bottom, top], [left, right], 'historiccurrents')
             )
         successful_IDs = []
-
-        # Use appropriate model output
-        if self.use_outflw1:
-            model_data = self.outflw1 # reads point data at check nodes
-        else:
-            model_data = self.output # reads field data everywhere
 
         # Loop through IDs and plot each station
         counter = 0
@@ -366,24 +339,8 @@ class Validation():
                 #-----------------------------------------------------------
                 # Find obs coordinates, determine which model node to use
                 #-----------------------------------------------------------
-                # Get station x,y coodinates in UTM from station lat,lon
-                stx, sty, _, _ = utm.from_latlon(st.lat_lon['lat'], st.lat_lon['lon'],
-                                                 force_zone_number=self.UTM_zone, force_zone_letter='N')
-                idx = self.nearest_node([stx, sty]) # Find nearest model node
-                if self.use_outflw1:
-                    try:
-                        # idx is actual node index, nidx is array index for that node in outflw1
-                        nidx = int(np.argwhere(self.outflw1['node']==idx)[0])
-                    except:
-                        if reset_verbose:
-                            print('Check node unavailable for station %s, add "%s" to check nodes' % (ID, idx+1))
-                            print('Trying nearest check node')
-                        # Try using the nearest check node
-                        idx = self.nearest_check_node([stx, sty])
-                        nidx = int(np.argwhere(self.outflw1['node']==idx)[0])
-                else:
-                    # if not using outflw1, nidx and idx are the same thing
-                    nidx = idx
+                stx, sty = st.lat_lon['lon'], st.lat_lon['lat']
+                idx = self.nearest_node([[stx, sty]])[0] # Find nearest model node
                 # Distance from station to nearest model node
                 dist = np.sqrt((self.x[idx] - stx)**2 + (self.y[idx] - sty)**2)
 
@@ -405,12 +362,11 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = (self.time_start + pd.to_timedelta(
-                        model_data['time'], 'hours')).tz_localize(None)
+                    dt = pd.to_datetime(self.output['time']).tz_localize(None)
                     # Create dataframes for validating velocity magnitude
                     model_cur = pd.DataFrame({'datetime':dt,
-                        ID+'_u_avg':model_data['uvel'][:,nidx],
-                        ID+'_v_avg':model_data['vvel'][:,nidx]}).set_index('datetime')
+                        ID+'_u_avg':self.output['u'][:,idx],
+                        ID+'_v_avg':self.output['v'][:,idx]}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_2D_timeseries(
                         ID+'_u_avg', ID+'_v_avg',
@@ -446,7 +402,7 @@ class Validation():
                                label='Observed Mean') # Observed
                     ax[0].fill_between(cur.index, cur[ID+'_u_min'], cur[ID+'_u_max'],
                                        color='silver', label='Observed Min/Max')
-                    ax[0].plot(dt, model_data['uvel'][:,nidx], 'r',
+                    ax[0].plot(dt, self.output['u'][:,idx], 'r',
                                label='Modeled', alpha=0.9) # Modeled
 
                     # Plot y-direction
@@ -454,7 +410,7 @@ class Validation():
                                label='Observations') # Observed
                     ax[1].fill_between(cur.index, cur[ID+'_v_min'], cur[ID+'_v_max'],
                                        color='silver')
-                    ax[1].plot(dt, model_data['vvel'][:,nidx], 'r',
+                    ax[1].plot(dt, self.output['v'][:,idx], 'r',
                                label='Modeled', alpha=0.9) # Modeled
 
                     # Add some details/formatting
@@ -469,18 +425,18 @@ class Validation():
 
                     # Set some intuitive limits on the y axes
                     ymax = max([cur[ID+'_u_avg'].max(), cur[ID+'_v_avg'].max(),
-                                np.max(model_data['vvel'][:,nidx]),
-                                np.max(model_data['uvel'][:,nidx])])+0.2
+                                np.max(self.output['v'][:,idx]),
+                                np.max(self.output['u'][:,idx])])+0.2
                     ymin = min([cur[ID+'_u_avg'].min(), cur[ID+'_v_avg'].min(),
-                                np.min(model_data['vvel'][:,nidx]), 
-                                np.min(model_data['uvel'][:,nidx])])-0.2
+                                np.min(self.output['v'][:,idx]), 
+                                np.min(self.output['u'][:,idx])])-0.2
 
                     ax[0].set_ylim([ymin, ymax])
                     ax[1].set_ylim([ymin, ymax])
 
                     ax[0].legend(loc='upper left')
-                    ax[0].set_ylabel('Water Velocity, X-Direction [ft/s]')
-                    ax[1].set_ylabel('Water Velocity, Y-Direction [ft/s]')
+                    ax[0].set_ylabel('Water Velocity, X-Direction [m/s]')
+                    ax[1].set_ylabel('Water Velocity, Y-Direction [m/s]')
 
                     # Optionally save to disk or display plot
                     outfile = os.path.join(self._validation_dir, 'cur_NOAA_%s_%s.jpeg' % (
@@ -509,13 +465,12 @@ class Validation():
             print('Found %s NOAA currents stations near %s for validation' % (counter, self.system))
         return successful_IDs
 
-    def validate_salinity_WDFT(self, buffer=2000, display=False, save=True, 
+    def validate_salinity_WDFT(self, buffer=0.02, display=False, save=True, 
                                crop_to_overlap=False, save_data=False):
         """
         Function to compare observed and modeled salinity concentrations
         at WDFT (TWDB) stations.
         """
-        import utm
         if self.verbose:
             # Function is way too verbose by default, use this to change behavior
             reset_verbose = True
@@ -524,16 +479,10 @@ class Validation():
             reset_verbose = False
 
         # Determine model bounding box
-        left, right, bottom, top = self.get_bbox(buffer=buffer)
+        left, right, bottom, top = self.bound_texas # self.get_bbox(buffer=buffer)
         # Find all salinity stations inside that bounding box
         IDs = WDFT.get_stations_from_bbox([bottom, top], [left, right], datatype='salinity')
         successful_IDs = []
-
-        # Use appropriate model output
-        if self.use_outflw1:
-            model_data = self.outflw1 # reads point data at check nodes
-        else:
-            model_data = self.output # reads field data everywhere
 
         # Loop through IDs and plot each station
         counter = 0
@@ -547,24 +496,8 @@ class Validation():
                 # Find obs coordinates, determine which model node to use
                 #-----------------------------------------------------------
                 # Get station x,y coodinates in UTM from station lat,lon
-                lat, lon = WDFT.get_station_coordinates(ID)
-                stx, sty, _, _ = utm.from_latlon(lat, lon,
-                    force_zone_number=self.UTM_zone, force_zone_letter='N')
-                idx = self.nearest_node([stx, sty]) # Find nearest model node
-                if self.use_outflw1:
-                    try:
-                        # idx is actual node index, nidx is array index for that node in outflw1
-                        nidx = int(np.argwhere(self.outflw1['node']==idx)[0])
-                    except:
-                        if reset_verbose:
-                            print('Check node unavailable for station %s, add "%s" to check nodes' % (ID, idx+1))
-                            print('Trying nearest check node')
-                        # Try using the nearest check node
-                        idx = self.nearest_check_node([stx, sty])
-                        nidx = int(np.argwhere(self.outflw1['node']==idx)[0])
-                else:
-                    # if not using outflw1, nidx and idx are the same thing
-                    nidx = idx
+                sty, stx = WDFT.get_station_coordinates(ID)
+                idx = self.nearest_node([[stx, sty]])[0] # Find nearest model node
                 # Distance from station to nearest model node
                 dist = np.sqrt((self.x[idx] - stx)**2 + (self.y[idx] - sty)**2)
 
@@ -587,11 +520,10 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = (self.time_start + pd.to_timedelta(
-                        model_data['time'], 'hours')).tz_localize(None)
+                    dt = pd.to_datetime(self.output['time']).tz_localize(None)
                     # Create dataframe for modeled sal
                     model_sal = pd.DataFrame({'datetime':dt,
-                        ID:model_data['salinity'][:,nidx]}).set_index('datetime')
+                        ID:self.output['salinity'][:,idx]}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_timeseries(ID, sal, model_sal)
                     if save_data:
@@ -611,7 +543,7 @@ class Validation():
                     #-------------------------------
                     fig = plt.figure(figsize=(15,5), dpi=200)
                     plt.plot(sal.index, sal[ID], 'k') # Observed
-                    plt.plot(dt, model_data['salinity'][:,nidx], 'r', alpha=0.9) # Modeled
+                    plt.plot(dt, self.output['salinity'][:,idx], 'r', alpha=0.9) # Modeled
                     # Add some details/formatting
                     plt.title('WDFT Station %s' % ID)
                     if crop_to_overlap:
@@ -622,7 +554,7 @@ class Validation():
                         # Show full model simulation window
                         plt.xlim([self.time_start, self.time_end])
                     plt.legend(['Observations','Modeled'], loc='upper left')
-                    plt.ylabel('Salinity [PSU]')
+                    plt.ylabel('Salinity [ppt]')
 
                     # Optionally save to disk or display plot
                     outfile = os.path.join(self._validation_dir, 'sal_WDFT_%s_%s.jpeg' % (
