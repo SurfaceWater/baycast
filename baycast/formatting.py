@@ -528,7 +528,7 @@ class IO_GEOM():
             # This will work if more than one coordinate is provided
             x = np.array([c[0] for c in coordinates])
             y = np.array([c[1] for c in coordinates])
-        except TypeError:
+        except:
             # Otherwise, this is just a single coordinate
             x = coordinates[0]
             y = coordinates[1]
@@ -1754,6 +1754,46 @@ class IO_GEOM():
         # Also read datum shift factor for validation
         self.read_gr3('navd_to_msl')
         return
+
+    def find_outputs(self, variable, tind=-1, time=None, vlayer=-1, depth_avg=False):
+        """
+        Convenience function for locating the requested data product.
+
+        **Inputs**
+            variable (str) : The data variable to be displayed. String should match one
+                of the keys in the 'display_settings' attribute. 
+            tind (int) : Index of the time axis to be displayed (default = last). If 'time'
+                is specified, 'tind' is ignored.
+            time (str) : Specific time in UTC to be displayed; format should match expectations
+                of pandas.to_datetime, preferably '%Y-%m-%d %H:%M:%S'. Nearest time value returned,
+                there is no interpolation performed. If specified, 'tind' is ignored.
+            vlayer (int) : Index (0-46) of the vertical layer to be displayed (default = surface).
+                If 'depth_avg' is True, 'vlayer' is ignored.
+            depth_avg (bool) : If true, displays the depth-averaged value of the specified
+                variable instead of just one layer (default = False).
+        **Outputs**
+            Returns the appropriate slice/transformation of the self.outputs array
+        """
+        # If specified time is given, find the nearest slice in the data array. 
+        if time is not None:
+            tind = int(np.argmin(abs(pd.to_datetime(self.outputs['time']) - pd.to_datetime(time))))
+
+        # Find the appropriate time slice, vlayer, or depth-average
+        if variable == 'bathy':
+            data = self.bathy
+        elif variable == 'wse':
+            data = self.outputs[variable][tind,:]
+        elif variable == 'currents':
+            if depth_avg is True:
+                data = self._depth_average(np.hypot(self.outputs['u'][tind,:,:], self.outputs['v'][tind,:,:]))
+            else:
+                data = np.hypot(self.outputs['u'][tind,:,vlayer], self.outputs['v'][tind,:,vlayer])
+        else:
+            if depth_avg is True:
+                data = self._depth_average(self.outputs[variable][tind,:,:])
+            else:
+                data = self.outputs[variable][tind,:,vlayer]
+        return data
 
     def backup_files(self):
         """
