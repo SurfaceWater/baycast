@@ -1797,14 +1797,14 @@ class _HYCOM(DataSource):
                 continue # If we already have it, skip download
             # Otherwise, download file from THREDDS
             url = self._url_constructor(var, day)
-            for i in range(3):
+            for i in range(5):
                 try:
                     urllib.request.urlretrieve(url, filename_var)
                     break
                 except:
                     print('HYCOM download failed for variable %s on date %s' % (var, day))
-                    print('Trying again in a minute')
-                    time.sleep(60)
+                    print('Trying again in two minutes')
+                    time.sleep(120)
                     continue
             else:
                 raise RuntimeError('HYCOM download failed for variable %s on day %s after multiple attempts' % (var, day.strftime('%Y-%m-%d')))

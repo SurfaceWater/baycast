@@ -83,13 +83,13 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = pd.to_datetime(self.output['time']).tz_localize(None)
+                    dt = pd.to_datetime(self.outputs['time']).tz_localize(None)
                     # Create dataframe for modeled wse
                     datum_shift = 0
                     if config.validation_datum != config.datum:
                         datum_shift = self.navd_to_msl[idx]
                     model_wse = pd.DataFrame({'datetime':dt,
-                        ID:self.output['wse'][:,idx] + datum_shift}).set_index('datetime')
+                        ID:self.outputs['wse'][:,idx] + datum_shift}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_timeseries(ID, wse, model_wse)
                     if save_data:
@@ -110,7 +110,7 @@ class Validation():
                     #-------------------------------
                     fig = plt.figure(figsize=(15,5), dpi=200)
                     plt.plot(wse.index, wse[ID], 'k') # Observed
-                    plt.plot(dt, self.output['wse'][:,idx], 'r', alpha=0.9) # Modeled
+                    plt.plot(dt, self.outputs['wse'][:,idx], 'r', alpha=0.9) # Modeled
                     # Add some details/formatting
                     plt.title('NOAA Station %s' % ID)
                     if crop_to_overlap:
@@ -148,7 +148,7 @@ class Validation():
             self.stats.save()
         if reset_verbose:
             self.verbose = True
-            print('Found %s NOAA stations near %s for validation' % (counter, self.system))
+            print('Found %s NOAA stations near for validation' % counter)
         return successful_IDs
 
     def validate_wse_USGS(self, buffer=0.02, display=False,
@@ -211,13 +211,13 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = pd.to_datetime(self.output['time']).tz_localize(None)
+                    dt = pd.to_datetime(self.outputs['time']).tz_localize(None)
 
                     # Loop through sensors available at this gage to find best one
                     for code in codes:
                         # Create dataframe for modeled wse
                         model_wse = pd.DataFrame({'datetime':dt,
-                            code:self.output['wse'][:,idx]}).set_index('datetime')
+                            code:self.outputs['wse'][:,idx]}).set_index('datetime')
 
                         # Save some validation metadata
                         self.stats.add_metadata(code,
@@ -257,7 +257,7 @@ class Validation():
                             # Observed (under some miscellaneous parameter code)
                             plt.plot(wse.index, wse[code] + self.stats.df.loc[codes[n],'bias'],
                                      'k', label='Observations')
-                    plt.plot(dt, self.output['wse'][:,idx], 'r', label='Modeled', alpha=0.9)
+                    plt.plot(dt, self.outputs['wse'][:,idx], 'r', label='Modeled', alpha=0.9)
                     # Add some details/formatting
                     plt.title('USGS Gage %s' % (best))
                     if crop_to_overlap:
@@ -295,7 +295,7 @@ class Validation():
             self.stats.save()
         if reset_verbose:
             self.verbose = True
-            print('Found %s USGS gages near %s for validation' % (counter, self.system))
+            print('Found %s USGS gages near for validation' % counter)
 
         return successful_IDs
 
@@ -362,11 +362,11 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = pd.to_datetime(self.output['time']).tz_localize(None)
+                    dt = pd.to_datetime(self.outputs['time']).tz_localize(None)
                     # Create dataframes for validating velocity magnitude
                     model_cur = pd.DataFrame({'datetime':dt,
-                        ID+'_u_avg':self.output['u'][:,idx],
-                        ID+'_v_avg':self.output['v'][:,idx]}).set_index('datetime')
+                        ID+'_u_avg':self.outputs['u'][:,idx],
+                        ID+'_v_avg':self.outputs['v'][:,idx]}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_2D_timeseries(
                         ID+'_u_avg', ID+'_v_avg',
@@ -402,7 +402,7 @@ class Validation():
                                label='Observed Mean') # Observed
                     ax[0].fill_between(cur.index, cur[ID+'_u_min'], cur[ID+'_u_max'],
                                        color='silver', label='Observed Min/Max')
-                    ax[0].plot(dt, self.output['u'][:,idx], 'r',
+                    ax[0].plot(dt, self.outputs['u'][:,idx], 'r',
                                label='Modeled', alpha=0.9) # Modeled
 
                     # Plot y-direction
@@ -410,7 +410,7 @@ class Validation():
                                label='Observations') # Observed
                     ax[1].fill_between(cur.index, cur[ID+'_v_min'], cur[ID+'_v_max'],
                                        color='silver')
-                    ax[1].plot(dt, self.output['v'][:,idx], 'r',
+                    ax[1].plot(dt, self.outputs['v'][:,idx], 'r',
                                label='Modeled', alpha=0.9) # Modeled
 
                     # Add some details/formatting
@@ -425,11 +425,11 @@ class Validation():
 
                     # Set some intuitive limits on the y axes
                     ymax = max([cur[ID+'_u_avg'].max(), cur[ID+'_v_avg'].max(),
-                                np.max(self.output['v'][:,idx]),
-                                np.max(self.output['u'][:,idx])])+0.2
+                                np.max(self.outputs['v'][:,idx]),
+                                np.max(self.outputs['u'][:,idx])])+0.2
                     ymin = min([cur[ID+'_u_avg'].min(), cur[ID+'_v_avg'].min(),
-                                np.min(self.output['v'][:,idx]), 
-                                np.min(self.output['u'][:,idx])])-0.2
+                                np.min(self.outputs['v'][:,idx]), 
+                                np.min(self.outputs['u'][:,idx])])-0.2
 
                     ax[0].set_ylim([ymin, ymax])
                     ax[1].set_ylim([ymin, ymax])
@@ -462,7 +462,7 @@ class Validation():
             self.stats.save()
         if reset_verbose:
             self.verbose = True
-            print('Found %s NOAA currents stations near %s for validation' % (counter, self.system))
+            print('Found %s NOAA currents stations near for validation' % counter)
         return successful_IDs
 
     def validate_salinity_WDFT(self, buffer=0.02, display=False, save=True, 
@@ -520,10 +520,10 @@ class Validation():
                     #-------------------------------
                     # Compute performance statistics
                     #-------------------------------
-                    dt = pd.to_datetime(self.output['time']).tz_localize(None)
+                    dt = pd.to_datetime(self.outputs['time']).tz_localize(None)
                     # Create dataframe for modeled sal
                     model_sal = pd.DataFrame({'datetime':dt,
-                        ID:self.output['salinity'][:,idx]}).set_index('datetime')
+                        ID:self.outputs['salinity'][:,idx]}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_timeseries(ID, sal, model_sal)
                     if save_data:
@@ -543,7 +543,7 @@ class Validation():
                     #-------------------------------
                     fig = plt.figure(figsize=(15,5), dpi=200)
                     plt.plot(sal.index, sal[ID], 'k') # Observed
-                    plt.plot(dt, self.output['salinity'][:,idx], 'r', alpha=0.9) # Modeled
+                    plt.plot(dt, self.outputs['salinity'][:,idx], 'r', alpha=0.9) # Modeled
                     # Add some details/formatting
                     plt.title('WDFT Station %s' % ID)
                     if crop_to_overlap:
@@ -581,7 +581,7 @@ class Validation():
             self.stats.save()
         if reset_verbose:
             self.verbose = True
-            print('Found %s WDFT stations near %s for validation' % (counter, self.system))
+            print('Found %s WDFT stations near for validation' % counter)
         return successful_IDs
 
 #---------------------------------------------
