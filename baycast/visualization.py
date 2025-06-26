@@ -165,6 +165,61 @@ class Visualization():
                     fmtcd, linewidth=linewidth, alpha=alpha, zorder=zorder)
         return ax
 
+    def show_quiver(self, ax=None, variable=None, crop=[-97.85,-93.5,25.8,30.2],
+                    space_factor=40, scale=22, width=0.002, headwidth=4,
+                    pivot='tail', alpha=0.8, **kwargs):
+        """
+        Function that adds a pre-styled velocity quiver plot to a figure
+
+        **Inputs**
+            ax (matplotlib.pyplot figure axes) : Axes on which to add quiver plot, optional
+            variable (str) : Variable name for the plot, which is used to make sure the styled
+                is consistent with the display_settings for that variable, optional
+            crop (list) : Axis extents to crop the image, optional
+            space_factor (int) : Controls the spacing of the quivers, roughly the number
+                of quivers that will be shown along the x-axis (larger value = more quivers)
+            Other parameters are all inputs to matplotlib.pyplot.quiver(), see documentation
+                for that function for details. Any additional kwargs passed to quiver().
+        **Outputs**
+            Displays the requested quiver data and returns the matplotlib.pyplot.axes object.
+        """
+        if ax is None:
+            # Generate plot
+            if len(plt.get_fignums()) < 1:
+                # Create new figure axes if none are open
+                fig, ax = plt.subplots(1, 1, figsize=(15, 15), dpi=300)
+            else:
+                ax = plt.gca()  # Otherwise grab existing
+        
+        # Determine quiver placement
+        if crop is None:
+            crop = self.get_bbox()
+        spacing = (crop[1]-crop[0])/space_factor
+        x = np.arange(crop[0], crop[1]+spacing, spacing)
+        y = np.arange(crop[2], crop[3]+spacing, spacing)
+        X, Y = np.meshgrid(x, y)
+        XY = np.array([X.ravel(), Y.ravel()]).T
+
+        # Determine quiver magnitude
+        U = self.interp_from_grid(XY, variable='u').data
+        V = self.interp_from_grid(XY, variable='v').data
+        
+        # Styling is optionally dependent on whether the variable is specified
+        try:
+            quiv_cmap = self.display_settings[variable]['quiv_cmap']
+            qmin = self.display_settings[variable]['qmin']
+            qmax = self.display_settings[variable]['qmax']
+            # Scale the colors based on the variable
+            C = np.clip(self.interp_from_grid(XY, variable=variable).data, qmin, qmax)
+        except:
+            quiv_cmap = None
+            C = None
+        
+        # Display quiver plot
+        quiv = ax.quiver(X, Y, U, V, C, cmap=quiv_cmap, zorder=3, scale=scale,
+            width=width, headwidth=headwidth, pivot=pivot, alpha=alpha, **kwargs)
+        return ax
+
     def display_outputs(self, variable, tind=-1, time=None,
                         vlayer=-1, depth_avg=False, crop=[-97.85,-93.5,25.8,30.2], **kwargs):
         """
@@ -218,46 +273,6 @@ class Visualization():
         titlestr = self._create_title(variable, tind, vlayer, depth_avg)
         title = ax.set_title(titlestr)
         return ax
-
-    def find_outputs(self, variable, tind=-1, time=None, vlayer=-1, depth_avg=False):
-        """
-        Convenience function for locating the requested data product for display purposes.
-
-        **Inputs**
-            variable (str) : The data variable to be displayed. String should match one
-                of the keys in the 'display_settings' attribute. 
-            tind (int) : Index of the time axis to be displayed (default = last). If 'time'
-                is specified, 'tind' is ignored.
-            time (str) : Specific time in UTC to be displayed; format should match expectations
-                of pandas.to_datetime, preferably '%Y-%m-%d %H:%M:%S'. Nearest time value returned,
-                there is no interpolation performed. If specified, 'tind' is ignored.
-            vlayer (int) : Index (0-46) of the vertical layer to be displayed (default = surface).
-                If 'depth_avg' is True, 'vlayer' is ignored.
-            depth_avg (bool) : If true, displays the depth-averaged value of the specified
-                variable instead of just one layer (default = False).
-        **Outputs**
-            Returns the appropriate slice/transformation of the self.outputs array
-        """
-        # If specified time is given, find the nearest slice in the data array. 
-        if time is not None:
-            tind = int(np.argmin(abs(pd.to_datetime(self.outputs['time']) - pd.to_datetime(time))))
-
-        # Find the appropriate time slice, vlayer, or depth-average
-        if variable == 'bathy':
-            data = self.bathy
-        elif variable == 'wse':
-            data = self.outputs[variable][tind,:]
-        elif variable == 'currents':
-            if depth_avg is True:
-                data = self._depth_average(np.hypot(self.outputs['u'][tind,:,:], self.outputs['v'][tind,:,:]))
-            else:
-                data = np.hypot(self.outputs['u'][tind,:,vlayer], self.outputs['v'][tind,:,vlayer])
-        else:
-            if depth_avg is True:
-                data = self._depth_average(self.outputs[variable][tind,:,:])
-            else:
-                data = self.outputs[variable][tind,:,vlayer]
-        return data
 
     def _create_title(self, variable, tind, vlayer, depth_avg):
         """

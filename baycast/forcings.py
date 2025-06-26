@@ -784,9 +784,15 @@ class Meteorology():
             except:
                 self.missing_prc = True
             try:
+                files = '-'.join(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','*met*.nc')))
+                # If GDAS is downloaded, GFS/NAM radiation ordinality needs to be shifted +1
+                if 'GDAS' in files and source != 'GDAS':
+                    nn = str(n+1).zfill(4)
+                else:
+                    nn = str(n).zfill(4)
                 met_rad = self._reformat_rad_ncep(met, lat, lon, base_date)
                 met_rad.to_netcdf(filename.format(
-                    type='rad', pri=self.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
+                    type='rad', pri=self.met_priority[source], n=nn), unlimited_dims='time')
             except:
                 self.missing_rad = True
         return

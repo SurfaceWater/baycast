@@ -462,16 +462,20 @@ display_settings = {
         'show_bnd':True, 'bnd_alpha':1, 'label':'Bathymetry Elevation', 'units':'m NAVD88'},
     'salinity' : {
         'cmap':'cmo.haline', 'vmin':0, 'vmax':36, 'facecolor':'whitesmoke',
-        'show_bnd':True, 'bnd_alpha':1, 'label':'Salinity', 'units':'ppt'},
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Salinity', 'units':'ppt',
+        'quiv_cmap':'viridis_r', 'qmin':10, 'qmax':36},
     'temperature' : {
         'cmap':'RdBu_r', 'vmin':10, 'vmax':32, 'facecolor':'slategrey',
-        'show_bnd':True, 'bnd_alpha':1, 'label':'Water Temperature', 'units':'$^\circ C$'},
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Water Temperature', 'units':'$^\circ C$',
+        'quiv_cmap':'RdBu_r', 'qmin':10, 'qmax':32},
     'wse' : {
         'cmap':'cmo.ice', 'vmin':-0.4, 'vmax':0.6, 'facecolor':'gainsboro',
-        'show_bnd':True, 'bnd_alpha':1, 'label':'Water Surface Elevation', 'units':'m NAVD88'},
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Water Surface Elevation', 'units':'m NAVD88',
+        'quiv_cmap':'cmo.ice_r', 'qmin':-0.4, 'qmax':0.6},
     'currents' : {
         'cmap':'magma', 'vmin':0, 'vmax':0.75, 'facecolor':'gainsboro',
-        'show_bnd':False, 'bnd_alpha':1, 'label':'Current Speed', 'units':'m/s'},
+        'show_bnd':False, 'bnd_alpha':1, 'label':'Current Speed', 'units':'m/s',
+        'quiv_cmap':'binary', 'qmin':0.2, 'qmax':0.75},
     'w' : {
         'cmap':'seismic', 'vmin':-1e-3, 'vmax':1e-3, 'facecolor':'gainsboro',
         'show_bnd':True, 'bnd_alpha':0.2, 'label':'Vertical Velocity', 'units':'m/s'},

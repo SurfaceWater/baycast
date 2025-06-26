@@ -1,0 +1,22 @@
+#!/bin/bash
+#----------------------------------------------------
+# Slurm job script for Texas BAYCAST Model 
+#   *** MPI Job in Normal Queue ***
+#----------------------------------------------------
+
+#SBATCH -J preproc                 # Job name
+#SBATCH -o preproc_%j.o            # Name of stdout output file
+#SBATCH -e preproc_%j.e            # Name of stderr error file
+#SBATCH -p normal                 # Queue (partition) name
+#SBATCH -N 1                      # Total # of nodes 
+#SBATCH -n 1                    # Total # of mpi tasks
+#SBATCH -t 06:00:00               # Run time (hh:mm:ss)
+#SBATCH --mail-type=all           # Send email at begin and end of job
+#SBATCH -A ADCIRC                 # Project/Allocation name
+#SBATCH --mail-user=kyleawright@utexas.edu
+
+# Pre-process model
+source activate base
+conda activate spill
+
+python sim_download.py
