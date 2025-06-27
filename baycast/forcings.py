@@ -703,9 +703,11 @@ class Meteorology():
         Initialize a Meteorology object
         """
         self.simulation = simulation
+        self.num_rad = 0
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
             setattr(self,attr,value)
+        self._update_priority()
 
     def __str__(self):
         return 'met'
@@ -721,13 +723,7 @@ class Meteorology():
             Saves to disk the NetCDF files in the sflux folder in the format
             expected by SCHISM.
         """
-        self.met_priority = {'GDAS':1,'GFS':1,'NAM':1,'NARR':1}
-        files = '-'.join(glob.glob(os.path.join(self.simulation._parentdir,'data','N*','*met*.nc')))
-        if any([s in files for s in ['GFS','NAM','GDAS']]) and 'NARR' in files:
-            self.met_priority['NARR'] = 2
-        elif 'NARR' not in files and all([s in files for s in ['GFS','NAM']]):
-            self.met_priority['NAM'] = 2
-
+        self._update_priority()
         try:
             self.reformat_ncep('GDAS')
         except:
@@ -749,16 +745,34 @@ class Meteorology():
             shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
         return
 
+    def _update_priority(self):
+        """
+        Function checks data directory to make sure source priority is up-to-date
+        """
+        self.met_priority = {'GDAS':1,'GFS':1,'NAM':1,'NARR':1}
+        ncep_files = '-'.join(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','*met*.nc')))
+        narr_files = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','*met*.nc'))
+        if any([s in ncep_files for s in ['GFS','NAM','GDAS']]) and (len(narr_files)>0):
+            self.met_priority['NARR'] = 2
+        elif (len(narr_files)==0) and all([s in ncep_files for s in ['GFS','NAM']]):
+            self.met_priority['NAM'] = 2
+        return
+
     def reformat_ncep(self, source='GFS'):
         """
         Batch function for finding downloaded GFS/GDAS/NAM data and reformatting it to SCHISM expectations
         """
+        self._update_priority()
         filenames_raw = sorted(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP',source+'_met*.nc')))
         for n, filename_raw in enumerate(filenames_raw):
             # Open file and reformat variables
             met = xr.open_dataset(filename_raw)
             if source == 'GFS':
-                met = met.rename({v: k for k, v in GFS.var_names.items()})
+                for k, v in GFS.var_names.items():
+                    try:
+                        met = met.rename({v: k})
+                    except:
+                        pass
                 time_name = met['uwind'].dims[0]
             elif source == 'GDAS':
                 met = met.rename({v: k for k, v in GDAS.var_names.items()})
@@ -783,25 +797,20 @@ class Meteorology():
             try:
                 met_air = self._reformat_air_ncep(met, lat, lon, base_date)
                 met_air.to_netcdf(filename.format(
-                    type='air', pri=self.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
+                    type='air', pri=self.met_priority[source], n=str(n+1).zfill(4)), unlimited_dims='time')
             except:
                 self.missing_air = True
             try:
                 met_prc = self._reformat_prc_ncep(met, lat, lon, base_date)
                 met_prc.to_netcdf(filename.format(
-                    type='prc', pri=self.met_priority[source], n=str(n).zfill(4)), unlimited_dims='time')
+                    type='prc', pri=self.met_priority[source], n=str(n+1).zfill(4)), unlimited_dims='time')
             except:
                 self.missing_prc = True
             try:
-                files = '-'.join(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','*met*.nc')))
-                # If GDAS is downloaded, GFS/NAM radiation ordinality needs to be shifted +1
-                if 'GDAS' in files and source != 'GDAS':
-                    nn = str(n+1).zfill(4)
-                else:
-                    nn = str(n).zfill(4)
                 met_rad = self._reformat_rad_ncep(met, lat, lon, base_date)
+                self.num_rad += 1 # Keep count of number of successful radiation products
                 met_rad.to_netcdf(filename.format(
-                    type='rad', pri=self.met_priority[source], n=nn), unlimited_dims='time')
+                    type='rad', pri=self.met_priority[source], n=str(self.num_rad).zfill(4)), unlimited_dims='time')
             except:
                 self.missing_rad = True
         return
@@ -810,6 +819,7 @@ class Meteorology():
         """
         Batch function for finding downloaded NARR data and reformatting it to SCHISM expectations
         """
+        self._update_priority()
         # Reformat files to SCHISM expectations
         self._reformat_air_narr()
         self._reformat_prc_narr()
