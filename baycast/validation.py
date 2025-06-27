@@ -87,9 +87,9 @@ class Validation():
                     # Create dataframe for modeled wse
                     datum_shift = 0
                     if config.validation_datum != config.datum:
-                        datum_shift = self.navd_to_msl[idx]
+                        datum_shift = float(self.navd_to_msl[idx])
                     model_wse = pd.DataFrame({'datetime':dt,
-                        ID:self.outputs['wse'][:,idx] + datum_shift}).set_index('datetime')
+                        ID:self.outputs['wse'][:,idx] - datum_shift}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_timeseries(ID, wse, model_wse)
                     if save_data:
@@ -110,7 +110,7 @@ class Validation():
                     #-------------------------------
                     fig = plt.figure(figsize=(15,5), dpi=200)
                     plt.plot(wse.index, wse[ID], 'k') # Observed
-                    plt.plot(dt, self.outputs['wse'][:,idx], 'r', alpha=0.9) # Modeled
+                    plt.plot(model_wse.index, model_wse[ID], 'r', alpha=0.9) # Modeled
                     # Add some details/formatting
                     plt.title('NOAA Station %s' % ID)
                     if crop_to_overlap:

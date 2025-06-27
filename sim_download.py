@@ -17,4 +17,4 @@ sim = baycast.Simulation(
 
 baycast.HYCOM.get_dataset('ocean', sim)
 
-sim.ocean.generate()
+# sim.ocean.generate()
