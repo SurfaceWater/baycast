@@ -325,7 +325,7 @@ class Ocean():
 
         # Load hycom files to get dimensions
         # TO-DO: This command won't work well at HYCOM version breaks, fix later with loop
-        ds = xr.open_mfdataset(hycom_files)
+        ds = xr.open_mfdataset(hycom_files, data_vars='minimal')
         # Filter any bad data
         ds = self.clip_hycom_extremes(ds)
 
