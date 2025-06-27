@@ -722,7 +722,7 @@ class Meteorology():
             expected by SCHISM.
         """
         self.met_priority = {'GDAS':1,'GFS':1,'NAM':1,'NARR':1}
-        files = '-'.join(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','*met*.nc')))
+        files = '-'.join(glob.glob(os.path.join(self.simulation._parentdir,'data','N*','*met*.nc')))
         if any([s in files for s in ['GFS','NAM','GDAS']]) and 'NARR' in files:
             self.met_priority['NARR'] = 2
         elif 'NARR' not in files and all([s in files for s in ['GFS','NAM']]):
