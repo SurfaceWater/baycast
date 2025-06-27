@@ -325,7 +325,7 @@ class Ocean():
 
         # Load hycom files to get dimensions
         # TO-DO: This command won't work well at HYCOM version breaks, fix later with loop
-        ds = xr.open_mfdataset(hycom_files, data_vars='minimal')
+        ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=self._drop_excess_coords)
         # Filter any bad data
         ds = self.clip_hycom_extremes(ds)
 
@@ -503,6 +503,15 @@ class Ocean():
             # Save to disk in relevant folder
             xrds.to_netcdf(os.path.join(self.simulation._simdir,filename))
         return
+
+    @staticmethod
+    def _drop_excess_coords(ds):
+        """Preprocessing function for loading HYCOM data"""
+        try:
+            ds = ds.drop_vars(['time_run','time1_run','time2_run','time3_run','time4_run'], errors='ignore')
+        except:
+            pass
+        return ds
 
     @staticmethod
     def clip_hycom_extremes(ds):
