@@ -85,11 +85,11 @@ class Visualization():
             plt.axis(crop)
 
         # Plot model boundaries
-        ax = self.plot_boundaries(ax)
+        ax = self.show_boundaries(ax)
 
         # Generate a small colorbar inset for the bathy
         if colorbar:
-            self._inset_colorbar(ax, bth, loc)
+            self.show_colorbar(ax, bth, loc)
         return ax
 
     def _hillshade(self, azimuth=315, angle_altitude=45):
@@ -143,7 +143,7 @@ class Visualization():
             (np.sin(altituderad)*np.sin(slope)*np.cos(azimuthrad - aspect)))
         return shaded
 
-    def plot_boundaries(self, ax=None, fmtcd='-k', linewidth=1.5, alpha=0.9, zorder=1):
+    def show_boundaries(self, ax=None, fmtcd='-k', linewidth=1.5, alpha=0.9, zorder=1):
         """
         Helper function for plotting the boundaries of the model mesh
         """
@@ -201,8 +201,8 @@ class Visualization():
         XY = np.array([X.ravel(), Y.ravel()]).T
 
         # Determine quiver magnitude
-        U = self.interp_from_grid(XY, variable='u').data
-        V = self.interp_from_grid(XY, variable='v').data
+        U = self.interp_from_mesh(XY, variable='u').data
+        V = self.interp_from_mesh(XY, variable='v').data
         
         # Styling is optionally dependent on whether the variable is specified
         try:
@@ -210,7 +210,7 @@ class Visualization():
             qmin = self.display_settings[variable]['qmin']
             qmax = self.display_settings[variable]['qmax']
             # Scale the colors based on the variable
-            C = np.clip(self.interp_from_grid(XY, variable=variable).data, qmin, qmax)
+            C = np.clip(self.interp_from_mesh(XY, variable=variable).data, qmin, qmax)
         except:
             quiv_cmap = None
             C = None
@@ -220,8 +220,8 @@ class Visualization():
             width=width, headwidth=headwidth, pivot=pivot, alpha=alpha, **kwargs)
         return ax
 
-    def display_outputs(self, variable, tind=-1, time=None,
-                        vlayer=-1, depth_avg=False, crop=[-97.85,-93.5,25.8,30.2], **kwargs):
+    def show_outputs(self, variable, tind=-1, time=None,
+                     vlayer=-1, depth_avg=False, crop=[-97.85,-93.5,25.8,30.2], **kwargs):
         """
         Function that standardizes the process of displaying model outputs using the
         pre-defined display settings for each variable type. Requires model outputs
@@ -265,9 +265,11 @@ class Visualization():
         if crop is not None:
             plt.axis(crop)
         ax.set_facecolor(self.display_settings[variable]['facecolor'])
-        self._inset_colorbar(ax, bth, **kwargs)
+        self.show_colorbar(ax, bth, **kwargs)
         if self.display_settings[variable]['show_bnd']:
-            ax = self.plot_boundaries(ax, alpha=self.display_settings[variable]['bnd_alpha'])
+            ax = self.show_boundaries(ax, alpha=self.display_settings[variable]['bnd_alpha'])
+        if show_quiver is True:
+            ax = self.show_quiver(variable=variable)
 
         # Generate an appropriate title for the image
         titlestr = self._create_title(variable, tind, vlayer, depth_avg)
@@ -316,7 +318,7 @@ class Visualization():
     def animate_outputs(self, variable, folder, gif_filename=None, interval=3, **kwargs):
         """
         Method for looping through model outputs and generating a GIF animation.
-        Any additional settings for self.display_outputs or self.create_gif can be
+        Any additional settings for self.show_outputs or self.create_gif can be
         passed to those functions as kwargs.
 
         **Inputs**
@@ -332,13 +334,14 @@ class Visualization():
             Saves a GIF in the specified folder.
         """
         os.makedirs(folder, exist_ok=True) # create directory
+        digits = len(str(len(self.outputs['time'])))
 
         # Loop through the time axis at the specified interval
         for tind in range(0,len(self.outputs['time']), interval):
             # Create an image at that timestep
-            ax = self.display_outputs(variable, tind, **kwargs)
+            ax = self.show_outputs(variable, tind, **kwargs)
             # Save the image
-            outfile = os.path.join(folder,'%s_%s.png' % (variable, str(tind).zfill(3)))
+            outfile = os.path.join(folder,'%s_%s.png' % (variable, str(tind).zfill(digits)))
             plt.savefig(outfile, bbox_inches='tight')
             plt.close('all')
 
@@ -390,100 +393,16 @@ class Visualization():
             [os.remove(f) for f in image_filenames]
         return
 
-    def show_forcings(self, legend=True, save=True, display=True,
-                      legend_kwargs=dict()):
-        """
-        Function generates a three-part plot visualizing all the model
-        forcings (i.e. discharge, tides, and wind). All forcing objects
-        must have already been added to the Simulation object (e.g. add_tides)
-        
-        **Optional Inputs**
-            legend (bool) : Whether to create a legend for inflows
-            save (bool) : Whether to save figure to disk in the bay's
-                local directory
-            legend_kwargs (dict) : Any optional kwargs for the legend,
-                if applicable. For options, see matplotlib.pyplot.legend
-        **Outputs**
-            Creates a nice-looking plot showing model forcings, optionally
-            saved to disk.
-        """
-        # Create a datetime array to grab all the forcing data
-        dti = DataSource._initialize_datetime_df(self.time_start,
-            self.time_end).tz_localize(None).index
-        # Initialize the plot
-        fig, ax = plt.subplots(3,1, figsize=(14,8), dpi=300, sharex=True)
-        fig.subplots_adjust(hspace=0.05)
-        ax[0].set_title('Forcings for %s' % self.system)
-        
-        # Show discharge
-        n = len(self.inflows)
-        colors = plt.cm.copper_r(np.linspace(0,1,n)) # Use cmap to guide colors
-        markers = ['x', '|'] # cycle through a few markers
-        for n, inflow in enumerate(self.inflows):
-            simflow = [inflow.Q(date=d) for d in dti[::24]]
-            ax[0].plot(dti[::24], simflow, color=colors[n], linewidth=2,
-                       marker=markers[n % len(markers)], markersize=6)
-        ax[0].set_yscale('log')
-        ax[0].set_ylabel('Discharge [cfs]')
-        ax[0].set_xlim([self.time_start, self.time_end])
-        if legend:
-            # Use some defaults unless overwritten in function call
-            default_kwargs = {'loc':'upper left', 'fontsize':'xx-small'}
-            ax[0].legend([t.name for t in self.inflows],
-                         **default_kwargs|legend_kwargs)
-        ax[0].axvspan(self.time_now, self.time_end, alpha=0.05, color='k', zorder=0)
-        
-        # Show tides
-        simtide = [self.tides.wse(date=d) for d in dti[::2]]
-        ax[1].plot(dti[::2],simtide, 'k', linewidth=2)
-        ax[1].set_ylabel('Tidal Elevation [ft MSL]')
-        ax[1].set_xlim([self.time_start, self.time_end])
-        ax[1].axvspan(self.time_now, self.time_end, alpha=0.05, color='k', zorder=0)
-        
-        # Show winds
-        simwind = [self.winds.spd(date=d) for d in dti[::3]]
-        simwdir = [self.winds.dir(date=d) for d in dti[::3]]
-        # Convert to u/v for quiver. 0deg = "from N", 90deg = "from E"
-        u = -1*np.sin(np.radians(np.array(simwdir)))
-        v = -1*np.cos(np.radians(np.array(simwdir)))
-
-        ax[2].plot(dti[::3],np.array(simwind), '-',
-                   color='tab:orange', alpha=0.6, zorder=0) # faint background line
-        ax[2].plot(dti[::3],np.array(simwind), 'ok',
-                   markersize=4, alpha=0.8, zorder=2) # just markers for quiver
-        p = ax[2].quiver(dti[::3],np.array(simwind), u, v, zorder=0, 
-                         color='k', alpha=0.8, width=0.002, scale=60) # actual quiver
-        ax[2].set_ylabel('Wind Speed [mph]')
-        ax[2].set_xlim([self.time_start, self.time_end])
-        ax[2].set_ylim(bottom=0) # set lower y-limit to 0
-        ax[2].axvspan(self.time_now, self.time_end, alpha=0.05, color='k', zorder=0)
-
-        # Optionally save to disk
-        if save:
-            outfile = os.path.join(self._validation_dir, 'forcings.jpeg')
-            plt.savefig(outfile, bbox_inches='tight')
-        if not display:
-            plt.close('all')
-        return
-
     def _plot_station(self, ax, x=None, y=None, lat=None, lon=None,
                       text=None, color='r', marker='o'):
         """
         Helper function for displaying a gage/station location.
         """
-        # If lat,lon are provided instead of x,y, convert to UTM
-        if x is None or y is None:
-            try:
-                import utm
-                x, y, _, _ = utm.from_latlon(lat, lon, 
-                    force_zone_number=self.UTM_zone, force_zone_letter='N') # Convert
-            except:
-                raise ValueError('Must specify either x,y (in UTM) or lat,lon.')
+        if (x is None) or (y is None):
+            x = lon
+            y = lat
         # Find nearest node to station in the mesh
-        if self.use_outflw1:
-            idx = self.nearest_check_node([x, y])
-        else:
-            idx = self.nearest_node([x, y])
+        idx = self.nearest_node([x, y])
         # Plot station
         ax.plot(x, y, marker, color=color, markeredgecolor='k')
         # Show arrow from station to associated node
@@ -521,10 +440,12 @@ class Visualization():
             plt.savefig(outfile, bbox_inches='tight')
         return ax
 
-    def show_interp_grid(self, output, grid, cmap=None, vmin=None,
+    def show_interp_raster(self, output, grid, cmap=None, vmin=None,
                          vmax=None, loc='lower right'):
         """
-        Function plots an output from interp_to_grid
+        NOTE: Function not yet updated for SCHISM
+        
+        Function plots an output from interp_to_raster
         """
         # Create fig
         fig = plt.figure(figsize=(12,12), dpi=300)
@@ -540,10 +461,10 @@ class Visualization():
         ax.set_facecolor('whitesmoke') # Add subtle background hue
 
         # Generate a small colorbar inset
-        self._inset_colorbar(ax, im, loc)
+        self.show_colorbar(ax, im, loc)
         return ax
 
-    def _inset_colorbar(self, ax, mappable, loc='upper left', **kwargs):
+    def show_colorbar(self, ax, mappable, loc='upper left', **kwargs):
         """
         Helper function to add an inset colorbar
         """
@@ -564,6 +485,8 @@ class Visualization():
 
     def show_performance_xcov(self, save=True, display=True):
         """
+        NOTE: Function not yet updated for SCHISM
+        
         Generates an interpolated map of covariance everywhere
         in the simulation domain, indicator of model quality
         after adusting for vertical bias and lag time.
@@ -581,7 +504,7 @@ class Visualization():
             n_nearest = 5
 
         # Do interpolation
-        output, grid = self.interp_to_grid(
+        output, grid = self.interp_to_raster(
             input_locations=input_locations,
             input_values=input_values,
             n_nearest=n_nearest,
@@ -595,7 +518,7 @@ class Visualization():
         vmin = 0.6
         
         # Generate image
-        ax = self.show_interp_grid(output, grid, cmap=cmap,
+        ax = self.show_interp_raster(output, grid, cmap=cmap,
                                    vmax=vmax, vmin=vmin, loc=loc)
         ax.scatter([x[0] for x in input_locations],
                    [y[1] for y in input_locations], 
@@ -613,6 +536,8 @@ class Visualization():
 
     def show_performance_lag(self, save=True, display=True, draw_contours=False):
         """
+        NOTE: Function not yet updated for SCHISM
+        
         Generates an interpolated map of lag time everywhere
         in the simulation domain, indicates how far off in
         time the model results likely are with respect to reality.
@@ -631,7 +556,7 @@ class Visualization():
             n_nearest = 5
 
         # Do interpolation
-        output, grid = self.interp_to_grid(
+        output, grid = self.interp_to_raster(
             input_locations=input_locations,
             input_values=input_values,
             n_nearest=n_nearest,
@@ -656,7 +581,7 @@ class Visualization():
         loc = getattr(self,'legend_loc','lower right') # Legend location
 
         # Generate image
-        ax = self.show_interp_grid(output, grid, cmap=cmap,
+        ax = self.show_interp_raster(output, grid, cmap=cmap,
                                    vmax=vmax, vmin=vmin, loc=loc)
         ax.scatter([x[0] for x in input_locations],
                    [y[1] for y in input_locations], 
@@ -688,6 +613,8 @@ class Visualization():
 
     def show_performance_bias(self, save=True, display=True):
         """
+        NOTE: Function not yet updated for SCHISM
+        
         Generates an interpolated map of vertical bias everywhere
         in the simulation domain, indicates average water surface
         elevation error in the model.
@@ -706,7 +633,7 @@ class Visualization():
             n_nearest = 5
 
         # Do interpolation
-        output, grid = self.interp_to_grid(
+        output, grid = self.interp_to_raster(
             input_locations=input_locations,
             input_values=input_values,
             n_nearest=n_nearest,
@@ -720,7 +647,7 @@ class Visualization():
         vmin = 0
 
         # Generate image
-        ax = self.show_interp_grid(output, grid, cmap=cmap,
+        ax = self.show_interp_raster(output, grid, cmap=cmap,
                                    vmax=vmax, vmin=vmin, loc=loc)
         ax.scatter([x[0] for x in input_locations],
                    [y[1] for y in input_locations], 
@@ -738,6 +665,8 @@ class Visualization():
 
     def compare_current_directions(self):
         """
+        NOTE: Function not yet updated for SCHISM
+        
         Function plots a windrose diagram for observed and modeled currents,
         overlaid on top of a map of the model. Requires "windrose" package.
         """

@@ -306,7 +306,6 @@ class Validation():
         at NOAA stations.
         """
         import noaa_coops as nc
-        import utm
         if self.verbose:
             # Function is way too verbose by default, use this to change behavior
             reset_verbose = True
@@ -365,8 +364,8 @@ class Validation():
                     dt = pd.to_datetime(self.outputs['time']).tz_localize(None)
                     # Create dataframes for validating velocity magnitude
                     model_cur = pd.DataFrame({'datetime':dt,
-                        ID+'_u_avg':self.outputs['u'][:,idx],
-                        ID+'_v_avg':self.outputs['v'][:,idx]}).set_index('datetime')
+                        ID+'_u_avg':self.outputs['u'][:,idx,-1],
+                        ID+'_v_avg':self.outputs['v'][:,idx,-1]}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_2D_timeseries(
                         ID+'_u_avg', ID+'_v_avg',
@@ -402,7 +401,7 @@ class Validation():
                                label='Observed Mean') # Observed
                     ax[0].fill_between(cur.index, cur[ID+'_u_min'], cur[ID+'_u_max'],
                                        color='silver', label='Observed Min/Max')
-                    ax[0].plot(dt, self.outputs['u'][:,idx], 'r',
+                    ax[0].plot(dt, model_cur[ID+'_u_avg'], 'r',
                                label='Modeled', alpha=0.9) # Modeled
 
                     # Plot y-direction
@@ -410,7 +409,7 @@ class Validation():
                                label='Observations') # Observed
                     ax[1].fill_between(cur.index, cur[ID+'_v_min'], cur[ID+'_v_max'],
                                        color='silver')
-                    ax[1].plot(dt, self.outputs['v'][:,idx], 'r',
+                    ax[1].plot(dt, model_cur[ID+'_v_avg'], 'r',
                                label='Modeled', alpha=0.9) # Modeled
 
                     # Add some details/formatting
@@ -425,11 +424,11 @@ class Validation():
 
                     # Set some intuitive limits on the y axes
                     ymax = max([cur[ID+'_u_avg'].max(), cur[ID+'_v_avg'].max(),
-                                np.max(self.outputs['v'][:,idx]),
-                                np.max(self.outputs['u'][:,idx])])+0.2
+                                np.max(model_cur[ID+'_v_avg']),
+                                np.max(model_cur[ID+'_u_avg'])])+0.2
                     ymin = min([cur[ID+'_u_avg'].min(), cur[ID+'_v_avg'].min(),
-                                np.min(self.outputs['v'][:,idx]), 
-                                np.min(self.outputs['u'][:,idx])])-0.2
+                                np.min(model_cur[ID+'_v_avg']), 
+                                np.min(model_cur[ID+'_u_avg'])])-0.2
 
                     ax[0].set_ylim([ymin, ymax])
                     ax[1].set_ylim([ymin, ymax])
@@ -523,7 +522,7 @@ class Validation():
                     dt = pd.to_datetime(self.outputs['time']).tz_localize(None)
                     # Create dataframe for modeled sal
                     model_sal = pd.DataFrame({'datetime':dt,
-                        ID:self.outputs['salinity'][:,idx]}).set_index('datetime')
+                        ID:self.outputs['salinity'][:,idx,-1]}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_timeseries(ID, sal, model_sal)
                     if save_data:
@@ -543,7 +542,7 @@ class Validation():
                     #-------------------------------
                     fig = plt.figure(figsize=(15,5), dpi=200)
                     plt.plot(sal.index, sal[ID], 'k') # Observed
-                    plt.plot(dt, self.outputs['salinity'][:,idx], 'r', alpha=0.9) # Modeled
+                    plt.plot(dt, model_sal[ID], 'r', alpha=0.9) # Modeled
                     # Add some details/formatting
                     plt.title('WDFT Station %s' % ID)
                     if crop_to_overlap:
