@@ -6,6 +6,7 @@ scipy
 noaa_coops==0.3.2
 dataretrieval==0.0.0
 shapely
+dask
 cmocean
 colorcet
 pillow

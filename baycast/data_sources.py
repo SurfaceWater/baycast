@@ -513,6 +513,8 @@ class _NOAA(DataSource):
         currents = currents.join(currents_v[
             [ID+'_v_avg',ID+'_v_var',ID+'_v_min',ID+'_v_max']
         ])
+        if config.units == 'metric':
+            currents /= 100
 
         if self.simulation.verbose:
             print("Currents successfully downloaded from NOAA! Here's an output snippet:")
@@ -1190,6 +1192,7 @@ class _NAM(DataSource):
         # Rename file to include correct time window
         with xr.open_dataset(filename_raw) as xrds:
             time_name = xrds[self.var_names['uwind']].dims[0]
+            xrds = xrds.rename({v: k for k, v in self.var_names.items()})
             first = xrds[time_name][0].dt.strftime('%Y%m%d').values
             last = xrds[time_name][-1].dt.strftime('%Y%m%d').values
             basename = 'NAM_met_%s_%s.nc' % (first, last)
@@ -1243,7 +1246,7 @@ class _GFS(DataSource):
             r'https://thredds.rda.ucar.edu/thredds/ncss/grid/files/g/d084001/{yyyy}/{yyyy}{mmdd}/gfs.0p25.{yyyy}{mmdd}{run_hr}.f{frc_hr}.grib2?' # long-term storage (no radiation)
         ]
 
-        self.var_names = {
+        self.var_names_forecast = {
             'uwind' : 'u-component_of_wind_height_above_ground',
             'vwind' : 'v-component_of_wind_height_above_ground',
             'stmp' : 'Temperature_surface',
@@ -1252,6 +1255,16 @@ class _GFS(DataSource):
             'prate' : 'Precipitation_rate_surface',#'Precipitation_rate_surface_Mixed_intervals_Average',
             'dlwrf' : 'Downward_Short-Wave_Radiation_Flux_surface_Mixed_intervals_Average',
             'dswrf' : 'Downward_Long-Wave_Radp_Flux_surface_Mixed_intervals_Average'
+        }
+        self.var_names_archive = {
+            'uwind' : 'u-component_of_wind_height_above_ground',
+            'vwind' : 'v-component_of_wind_height_above_ground',
+            'stmp' : 'Temperature_surface',
+            'prmsl' : 'MSLP_Eta_model_reduction_msl',
+            'spfh' : 'Specific_humidity_height_above_ground',
+            'prate' : 'Precipitation_rate_surface',
+            'dlwrf' : 'Downward_Short-Wave_Radiation_Flux_surface_6_Hour_Average',
+            'dswrf' : 'Downward_Long-Wave_Radp_Flux_surface_6_Hour_Average'
         }
 
         # Initialize DataSource
@@ -1300,7 +1313,7 @@ class _GFS(DataSource):
         first = (self.simulation.time_now - pd.to_timedelta('7 days')).normalize()
         last = (self.simulation.time_now + pd.to_timedelta('16 days')).normalize()
 
-        basename_raw = 'GFS_met_%s_%s.nc' % (first.strftime('%Y%m%d'), last.strftime('%Y%m%d'))
+        basename_raw = 'GFS_met_%s_%s_r.nc' % (first.strftime('%Y%m%d'), last.strftime('%Y%m%d'))
         filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP',basename_raw)
 
         for idx in range(2):
@@ -1315,6 +1328,10 @@ class _GFS(DataSource):
                 continue
         else:
             raise Exception('All servers for GFS forecast download failed')
+        with xr.open_dataset(filename_raw) as xrds:
+            xrds = xrds.rename({v: k for k, v in self.var_names_forecast.items()})
+            xrds.to_netcdf(filename_raw.replace('_r.nc','.nc'))
+        os.remove(filename_raw)
         return
 
     def _get_archive_met(self,
@@ -1323,8 +1340,9 @@ class _GFS(DataSource):
         Download GFS meteorological data from long-term storage
         """
         # Figure out date range for which we want data
-        begin_date = max(self.simulation.time_now - pd.Timedelta('62 days'),
-                         self.simulation.time_start - pd.Timedelta('1 day')).normalize()
+        begin_date = (self.simulation.time_start - pd.Timedelta('1 day')).normalize()
+        # max(self.simulation.time_now - pd.Timedelta('62 days'),
+                         # self.simulation.time_start - pd.Timedelta('1 day')).normalize()
         end_date = (self.simulation.time_now - pd.Timedelta('6 days')).normalize()
 
         dti = self._initialize_datetime_df(begin_date, end_date, freq="3H")
@@ -1349,7 +1367,7 @@ class _GFS(DataSource):
                     continue
             # Fix time-axis name to be consistent across downloads
             with xr.open_dataset(filename_raw) as xrds:
-                time_name = xrds[self.var_names['uwind']].dims[0]
+                time_name = xrds[self.var_names_archive['uwind']].dims[0]
                 if time_name != 'time':
                     xrds = xrds.rename_dims({time_name : 'time'}
                               ).rename_vars({time_name : 'time'})
@@ -1361,6 +1379,7 @@ class _GFS(DataSource):
             basename_merged = 'GFS_met_%s_%s.nc' % (dti.index[0].strftime('%Y%m%d'),
                                                     dti.index[-1].strftime('%Y%m%d'))
             filename_merged = os.path.join(self.simulation._parentdir,'data','NCEP',basename_merged)
+            xrds = xrds.rename({v: k for k, v in self.var_names_archive.items()})
             xrds.to_netcdf(filename_merged)
         [os.remove(f) for f in files] # Delete individual files
         return
@@ -1378,7 +1397,7 @@ class _GFS(DataSource):
             # Recent servers just need locations and variables
             url = base_url.format(
                 server = self.servers[server_idx],
-                vars = '&var='.join(self.var_names.values()),
+                vars = '&var='.join(self.var_names_forecast.values()),
                 west = bbox[0],
                 east = bbox[1],
                 south = bbox[2],
@@ -1386,7 +1405,6 @@ class _GFS(DataSource):
             )
         else:
             # Archive server also needs datetime specified throughout
-            var = '&var='.join([self.var_names[key] for key in ['uwind','vwind','stmp','prmsl','spfh','prate']])
             run_hr, frc_hr = divmod(date.hour,6)
             url = base_url.format(
                 server = self.servers[server_idx].format(
@@ -1395,7 +1413,7 @@ class _GFS(DataSource):
                     run_hr = str(run_hr*6).zfill(2),
                     frc_hr = str(frc_hr).zfill(3)
                 ),
-                vars = var,
+                vars = '&var='.join(self.var_names_archive.values()),
                 west = bbox[0],
                 east = bbox[1],
                 south = bbox[2],
@@ -1452,8 +1470,9 @@ class _GDAS(DataSource):
                 containing downward shortwave and longwave radiation.
         """
         # Figure out date range for which we want data
-        begin_date = max(self.simulation.time_now - pd.Timedelta('62 days'),
-                         self.simulation.time_start - pd.Timedelta('1 day')).normalize()
+        begin_date = (self.simulation.time_start - pd.Timedelta('1 day')).normalize()
+        # max(self.simulation.time_now - pd.Timedelta('62 days'),
+                         # self.simulation.time_start - pd.Timedelta('1 day')).normalize()
         end_date = (self.simulation.time_now - pd.Timedelta('6 days')).normalize()
 
         dti = self._initialize_datetime_df(begin_date, end_date, freq="3H")

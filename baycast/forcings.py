@@ -767,21 +767,13 @@ class Meteorology():
         for n, filename_raw in enumerate(filenames_raw):
             # Open file and reformat variables
             met = xr.open_dataset(filename_raw)
+            time_name = met['uwind'].dims[0]
             if source == 'GFS':
-                for k, v in GFS.var_names.items():
-                    try:
-                        met = met.rename({v: k})
-                    except:
-                        pass
-                time_name = met['uwind'].dims[0]
-            elif source == 'GDAS':
-                met = met.rename({v: k for k, v in GDAS.var_names.items()})
-                time_name = met['dlwrf'].dims[0]
+                lat = np.tile(met['latitude'], (len(met['longitude']), 1)).transpose(1,0)
+                lon = np.tile(met['longitude'] - 360, (len(met['latitude']), 1))
             elif source == 'NAM':
-                met = met.rename({v: k for k, v in NAM.var_names.items()})
-                time_name = met['uwind'].dims[0]
-            lat = np.tile(met['latitude'], (len(met['longitude']), 1)).transpose(1,0)
-            lon = np.tile(met['longitude'] - 360, (len(met['latitude']), 1))
+                lat = met['lat'].values
+                lon = met['lon'].values
             base_date = np.array([
                 int(met[time_name][0].dt.year),
                 int(met[time_name][0].dt.month),
