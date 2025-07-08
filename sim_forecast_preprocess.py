@@ -10,22 +10,19 @@ import baycast
 #------------------------------------------------------------------------------
 # Initialize simulation object
 #------------------------------------------------------------------------------
-sim = baycast.Simulation(
-    time_start = '2025-06-20 00:00:00',
-    time_end = '2025-07-08 00:00:00'
-)
+sim = baycast.Simulation()
 
 #------------------------------------------------------------------------------
 # Directory management
 #------------------------------------------------------------------------------
-sim.initialize_dir(False)
+sim.initialize_dir(True)
 
 #------------------------------------------------------------------------------
 # Download all forcings
 #------------------------------------------------------------------------------
-# sim.get_forcings()
+sim.get_forcings()
 
-# baycast.NAM.get_dataset('meteorology', sim)
+# baycast.GFS.get_dataset('meteorology', sim)
 
 # _,u,i = sim.fluvial.sort_gage_IDs('gage_IDs')
 # baycast.USGS.get_dataset('streamflow', sim, IDs=u)
@@ -39,6 +36,6 @@ sim.initialize_dir(False)
 #------------------------------------------------------------------------------
 # Prepare model
 #------------------------------------------------------------------------------
-# sim.preprocess()
+sim.preprocess()
 
 # sim.meteorology.generate()

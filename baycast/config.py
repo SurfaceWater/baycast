@@ -14,17 +14,17 @@ verbose = False
 # Timekeeping
 #----------------------------------------
 # Can either specify BOTH hindcast and forecast length OR BOTH start time and duration
-hindcast_length = '7 days' # Simulation hindcast days (str) e.g. '7 days' (past 7 days), or None
-forecast_length = '5 days' # Simulation forecast days (str) e.g. '5 days' (today + next 4 days), or None
-time_start = None # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
-time_end = None # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
+hindcast_length = None #'7 days' # Simulation hindcast days (str) e.g. '7 days' (past 7 days), or None
+forecast_length = None #'5 days' # Simulation forecast days (str) e.g. '5 days' (today + next 4 days), or None
+time_start = '2025-07-06 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
+time_end = '2025-07-14 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
 duration = None # Total simulation length (str) e.g. '35 days', or None
 # If two of start/end/duration are specified, default hindcast/forecast length are ignored
 timestep = 150 # Model timestep in seconds (default 150)
 nspool = 48 # Save data into output file every N timesteps (48*150 = save data every 2 hours)
 ihfskip = 576 # Save new output file every N timesteps (576*150 = new NetCDF file every day)
 write_hotstart = True # Whether to write new hotstart files
-nhot_write = 1152 # Save new hotstart file every N timesteps (576*150 = new hotstart file every day)
+nhot_write = 576 # Save new hotstart file every N timesteps (576*150 = new hotstart file every day)
 
 #---------------------------------------
 # Environmental
@@ -39,6 +39,7 @@ hotstart_from_HYCOM = False # Whether to generate a new hotstart file from scrat
 use_hotbase = False # Whether to initialize hotstart from previous run
 hotbase_co_depth = 20 # Cut-off depth for initializing with hotbase from previous run
 prefer_filtered_Q = True # Prefer "tidally filtered" discharge from USGS if available?
+download_attempts = 3 # Number of attempts to download environmental files before failing
 # met_priority = {'GDAS':1,'NAM':2,'GFS':3,'NARR':4} # Priority level for each meteorology, higher # == higher priority
 
 inflow_settings = [
