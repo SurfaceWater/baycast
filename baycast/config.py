@@ -17,7 +17,7 @@ verbose = False
 # Can either specify BOTH hindcast and forecast length OR BOTH start time and duration
 hindcast_length = None #'7 days' # Simulation hindcast days (str) e.g. '7 days' (past 7 days), or None
 forecast_length = None #'5 days' # Simulation forecast days (str) e.g. '5 days' (today + next 4 days), or None
-time_start = '2025-07-06 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
+time_start = '2025-07-04 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
 time_end = '2025-07-14 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
 duration = None # Total simulation length (str) e.g. '35 days', or None
 # If two of start/end/duration are specified, default hindcast/forecast length are ignored
