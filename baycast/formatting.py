@@ -833,6 +833,7 @@ class IO_GEOM():
                     'grid_type': 'Triangular',
                     'horizontal_datum': 'WGS84',
                     'vertical_datum': config.datum,
+                    'model_version': config.model_version,
                     'summary': 'Water velocities and elevation',
                     'history': "On %s, data was reformatted from " % self.time_now.strftime('%Y-%m-%d') +
                                "native SCHISM output files using the 'baycast' code package.",
@@ -969,6 +970,7 @@ class IO_GEOM():
                     'grid_type': 'Triangular',
                     'horizontal_datum': 'WGS84',
                     'vertical_datum': config.datum,
+                    'model_version': config.model_version,
                     'summary': 'Surface salinity and temperature',
                     'history': "On %s, data was reformatted from " % self.time_now.strftime('%Y-%m-%d') +
                                "native SCHISM output files using the 'baycast' code package.",
@@ -1165,6 +1167,7 @@ class IO_GEOM():
                     'grid_type': 'Triangular',
                     'horizontal_datum': 'WGS84',
                     'vertical_datum': config.datum,
+                    'model_version': config.model_version,
                     'summary': 'Water velocities and elevation',
                     'history': "On %s, data was reformatted from " % self.time_now.strftime('%Y-%m-%d') +
                                "native SCHISM output files using the 'baycast' code package.",
@@ -1304,6 +1307,7 @@ class IO_GEOM():
                     'grid_type': 'Triangular',
                     'horizontal_datum': 'WGS84',
                     'vertical_datum': config.datum,
+                    'model_version': config.model_version,
                     'summary': 'Surface salinity and temperature',
                     'history': "On %s, data was reformatted from " % self.time_now.strftime('%Y-%m-%d') +
                                "native SCHISM output files using the 'baycast' code package.",
@@ -1488,6 +1492,7 @@ class IO_GEOM():
                     'grid_type': 'Mixed Triangular/Quad',
                     'horizontal_datum': 'WGS84',
                     'vertical_datum': config.datum,
+                    'model_version': config.model_version,
                     'summary': 'Water velocities and elevation',
                     'history': "On %s, data was reformatted from " % self.time_now.strftime('%Y-%m-%d') +
                                "native SCHISM output files using the 'baycast' code package.",

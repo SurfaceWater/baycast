@@ -133,6 +133,10 @@ class DataSource():
                 ds = ds.rename_dims({name : time_name}).rename_vars({name : time_name})
             except:
                 pass
+        try:
+            ds = ds.drop_vars(['reftime','reftime1','reftime2','reftime3','reftime4'], errors='ignore')
+        except:
+            pass
         return ds
 
 #---------------------------------------------
@@ -1257,7 +1261,7 @@ class _GFS(DataSource):
         self.servers = [
             r'https://thredds.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?', # 0.25 degree forecast run collection
             r'https://tds.scigw.unidata.ucar.edu/thredds/ncss/grid/grib/NCEP/GFS/Global_0p25deg/Best?', # 0.25 degree forecast run collection
-            r'https://thredds.rda.ucar.edu/thredds/ncss/grid/files/g/d084001/{yyyy}/{yyyy}{mmdd}/gfs.0p25.{yyyy}{mmdd}{run_hr}.f{frc_hr}.grib2?' # long-term storage (no radiation)
+            r'https://thredds.rda.ucar.edu/thredds/ncss/grid/files/g/d084001/{yyyy}/{yyyy}{mmdd}/gfs.0p25.{yyyy}{mmdd}{run_hr}.f{frc_hr}.grib2?' # long-term storage
         ]
 
         self.var_names = {
@@ -1353,8 +1357,15 @@ class _GFS(DataSource):
 
         # Use ThreadPoolExecutor to parallelize across variables
         with ThreadPoolExecutor(max_workers=8) as executor:
-            executor.map(self._get_var, self.var_names)
+            executor.map(self._get_var, self.var_names.keys())
 
+        # Merge individual variable files
+        files = glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','GFS_*_*_*.nc'))
+        with xr.open_mfdataset(files, data_vars='minimal', decode_cf=False) as xrds:
+            filename_merged = files[0].replace(files[0].split('_')[-3],'met')
+            xrds.to_netcdf(filename_merged)
+        [os.remove(f) for f in files] # Delete individual files
+        
         if self.simulation.verbose:
             print("Meteorology successfully downloaded from GFS!")
         return
@@ -1391,7 +1402,7 @@ class _GFS(DataSource):
         # Merge into one dataset
         if variable not in ['dlwrf','dswrf']:
             with xr.open_mfdataset(files, data_vars='minimal', preprocess=self._rename_time) as xrds:
-                xrds = xrds.rename({self.var_names[variable], variable})
+                xrds = xrds.rename({self.var_names[variable]: variable})
                 basename_merged = 'GFS_%s_%s_%s.nc' % (variable, dti.index[0].strftime('%Y%m%d'),
                                                        dti.index[-1].strftime('%Y%m%d'))
                 filename_merged = os.path.join(self.simulation._parentdir,'data','NCEP',basename_merged)
@@ -1412,7 +1423,7 @@ class _GFS(DataSource):
             for variable in ['dlwrf','dswrf']:
                 try:
                     ds = ds.rename({
-                        self.var_names[variable].replace(self.rad_suffixes[0], suffix),
+                        self.var_names[variable].replace(self.rad_suffixes[0], suffix) :
                         variable
                     })
                 except:

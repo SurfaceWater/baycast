@@ -703,7 +703,6 @@ class Meteorology():
         Initialize a Meteorology object
         """
         self.simulation = simulation
-        self.num_rad = 0
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
             setattr(self,attr,value)
@@ -759,23 +758,16 @@ class Meteorology():
         Batch function for finding downloaded GFS/GDAS/NAM data and reformatting it to SCHISM expectations
         """
         self._update_priority()
-        filenames_raw = sorted(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP',source+'_*.nc')))
+        filenames_raw = sorted(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP',source+'_met*.nc')))
         for n, filename_raw in enumerate(filenames_raw):
             # Open file and reformat variables
             met = xr.open_dataset(filename_raw)
-            time_name = met['uwind'].dims[0]
             if source == 'GFS':
                 lat = np.tile(met['latitude'], (len(met['longitude']), 1)).transpose(1,0)
                 lon = np.tile(met['longitude'] - 360, (len(met['latitude']), 1))
             elif source == 'NAM':
                 lat = met['lat'].values
                 lon = met['lon'].values
-            base_date = np.array([
-                int(met[time_name][0].dt.year),
-                int(met[time_name][0].dt.month),
-                int(met[time_name][0].dt.day),
-                int(met[time_name][0].dt.hour)
-            ], dtype=np.int64)
 
             # Define filename
             basename = 'sflux_{type}_{pri}.{n}.nc'
@@ -783,22 +775,21 @@ class Meteorology():
 
             # Reformat files to SCHISM expectations
             try:
-                met_air = self._reformat_air_ncep(met, lat, lon, base_date)
+                met_air = self._reformat_air_ncep(met, lat, lon)
                 met_air.to_netcdf(filename.format(
                     type='air', pri=self.met_priority[source], n=str(n+1).zfill(4)), unlimited_dims='time')
             except:
                 self.missing_air = True
             try:
-                met_prc = self._reformat_prc_ncep(met, lat, lon, base_date)
+                met_prc = self._reformat_prc_ncep(met, lat, lon)
                 met_prc.to_netcdf(filename.format(
                     type='prc', pri=self.met_priority[source], n=str(n+1).zfill(4)), unlimited_dims='time')
             except:
                 self.missing_prc = True
             try:
-                met_rad = self._reformat_rad_ncep(met, lat, lon, base_date)
-                self.num_rad += 1 # Keep count of number of successful radiation products
+                met_rad = self._reformat_rad_ncep(met, lat, lon)
                 met_rad.to_netcdf(filename.format(
-                    type='rad', pri=self.met_priority[source], n=str(self.num_rad).zfill(4)), unlimited_dims='time')
+                    type='rad', pri=self.met_priority[source], n=str(n+1).zfill(4)), unlimited_dims='time')
             except:
                 self.missing_rad = True
         return
@@ -814,12 +805,18 @@ class Meteorology():
         self._reformat_rad_narr()
         return
 
-    def _reformat_air_ncep(self, met, lat, lon, base_date):
+    def _reformat_air_ncep(self, met, lat, lon):
         """
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "air" file, containing wind velocity, pressure, and temperature.
         """
         time_name = met['uwind'].dims[0]
+        base_date = np.array([
+            int(met[time_name][0].dt.year),
+            int(met[time_name][0].dt.month),
+            int(met[time_name][0].dt.day),
+            int(met[time_name][0].dt.hour)
+        ], dtype=np.int64)
 
         met_air = xr.Dataset(
             coords={
@@ -916,12 +913,18 @@ class Meteorology():
         })
         return met_air
 
-    def _reformat_prc_ncep(self, met, lat, lon, base_date):
+    def _reformat_prc_ncep(self, met, lat, lon):
         """
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "prc" file, containing precipitation flux.
         """
         time_name = met['prate'].dims[0]
+        base_date = np.array([
+            int(met[time_name][0].dt.year),
+            int(met[time_name][0].dt.month),
+            int(met[time_name][0].dt.day),
+            int(met[time_name][0].dt.hour)
+        ], dtype=np.int64)
         
         met_prc = xr.Dataset(
             coords={
@@ -979,12 +982,18 @@ class Meteorology():
         })
         return met_prc
 
-    def _reformat_rad_ncep(self, met, lat, lon, base_date):
+    def _reformat_rad_ncep(self, met, lat, lon):
         """
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "rad" file, containing downward radiation.
         """
         time_name = met['dswrf'].dims[0]
+        base_date = np.array([
+            int(met[time_name][0].dt.year),
+            int(met[time_name][0].dt.month),
+            int(met[time_name][0].dt.day),
+            int(met[time_name][0].dt.hour)
+        ], dtype=np.int64)
 
         met_rad = xr.Dataset(
             coords={
