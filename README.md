@@ -17,6 +17,8 @@ python -m pip install .
 ```
 **Minimum requirements**: `numpy`, `matplotlib`, `xarray`, `pandas`, `scipy`, `noaa_coops`, `dataretrieval`, `shapely`, `dask`, `cmocean`
 
+There may be additional datasets that have to be downloaded from elsewhere before all functionality will be available (e.g. FES tidal harmonics are too large for this repository and will need to be downloaded from AVISO). See the `README` in the data repository for more details. 
+
 ## Citation
 
 If the model outputs or software are used in a publication, please cite both the following:
