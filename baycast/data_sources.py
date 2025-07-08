@@ -121,6 +121,20 @@ class DataSource():
         seconds = (d.tz_localize(None) - epoch.tz_localize(None)).total_seconds()
         return np.array([float(t) for t in seconds])
 
+    @staticmethod
+    def _rename_time(ds, time_name='time'):
+        """
+        Preprocessing function for loading environmental data
+        """
+        name_options = ['time','time1','time2','time3','time4']
+        name_options = [n for n in name_options if n!=time_name]
+        for name in name_options:
+            try:
+                ds = ds.rename_dims({name : time_name}).rename_vars({name : time_name})
+            except:
+                pass
+        return ds
+
 #---------------------------------------------
 # NOAA Stations
 #---------------------------------------------
@@ -1246,26 +1260,17 @@ class _GFS(DataSource):
             r'https://thredds.rda.ucar.edu/thredds/ncss/grid/files/g/d084001/{yyyy}/{yyyy}{mmdd}/gfs.0p25.{yyyy}{mmdd}{run_hr}.f{frc_hr}.grib2?' # long-term storage (no radiation)
         ]
 
-        self.var_names_forecast = {
+        self.var_names = {
             'uwind' : 'u-component_of_wind_height_above_ground',
             'vwind' : 'v-component_of_wind_height_above_ground',
             'stmp' : 'Temperature_surface',
             'prmsl' : 'MSLP_Eta_model_reduction_msl',
             'spfh' : 'Specific_humidity_height_above_ground',
             'prate' : 'Precipitation_rate_surface',#'Precipitation_rate_surface_Mixed_intervals_Average',
-            'dlwrf' : 'Downward_Short-Wave_Radiation_Flux_surface_Mixed_intervals_Average',
-            'dswrf' : 'Downward_Long-Wave_Radp_Flux_surface_Mixed_intervals_Average'
+            'dswrf' : 'Downward_Short-Wave_Radiation_Flux_surface_Mixed_intervals_Average',
+            'dlwrf' : 'Downward_Long-Wave_Radp_Flux_surface_Mixed_intervals_Average'
         }
-        self.var_names_archive = {
-            'uwind' : 'u-component_of_wind_height_above_ground',
-            'vwind' : 'v-component_of_wind_height_above_ground',
-            'stmp' : 'Temperature_surface',
-            'prmsl' : 'MSLP_Eta_model_reduction_msl',
-            'spfh' : 'Specific_humidity_height_above_ground',
-            'prate' : 'Precipitation_rate_surface',
-            'dlwrf' : 'Downward_Short-Wave_Radiation_Flux_surface_6_Hour_Average',
-            'dswrf' : 'Downward_Long-Wave_Radp_Flux_surface_6_Hour_Average'
-        }
+        self.rad_suffixes = ['_Mixed_intervals_Average','_3_Hour_Average','_6_Hour_Average']
 
         # Initialize DataSource
         super().__init__(simulation)
@@ -1329,62 +1334,92 @@ class _GFS(DataSource):
         else:
             raise Exception('All servers for GFS forecast download failed')
         with xr.open_dataset(filename_raw) as xrds:
-            xrds = xrds.rename({v: k for k, v in self.var_names_forecast.items()})
+            xrds = xrds.rename({v: k for k, v in self.var_names.items()})
             xrds.to_netcdf(filename_raw.replace('_r.nc','.nc'))
         os.remove(filename_raw)
         return
 
-    def _get_archive_met(self,
-                         **kwargs):
+    def _get_archive_met(self, **kwargs):
+        """
+        Download GFS meteorological data from long-term storage
+
+        **Inputs**
+            None expected. Data is saved by default, no outputs are returned.
+        **Outputs**
+            GFS_{variable}_{date}.nc (NetCDF) : Saves a NetCDF file for each
+                variable (wse, u, v, temp, salinity) for each day of the simulation
+        """
+        from concurrent.futures import ThreadPoolExecutor
+
+        # Use ThreadPoolExecutor to parallelize across variables
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            executor.map(self._get_var, self.var_names)
+
+        if self.simulation.verbose:
+            print("Meteorology successfully downloaded from GFS!")
+        return
+
+    def _get_var(self, variable, **kwargs):
         """
         Download GFS meteorological data from long-term storage
         """
         # Figure out date range for which we want data
         begin_date = (self.simulation.time_start - pd.Timedelta('1 day')).normalize()
-        # max(self.simulation.time_now - pd.Timedelta('62 days'),
-                         # self.simulation.time_start - pd.Timedelta('1 day')).normalize()
-        end_date = (self.simulation.time_now - pd.Timedelta('6 days')).normalize()
+        end_date = min(self.simulation.time_now - pd.Timedelta('6 days'),
+                       self.simulation.time_end).normalize()
 
         dti = self._initialize_datetime_df(begin_date, end_date, freq="3H")
         files = []
 
         for dt in dti.index:
-            basename_raw = 'GFS_met_%s_r.nc' % dt.strftime('%Y%m%df%H')
+            basename_raw = 'GFS_%s_%s.nc' % (variable, dt.strftime('%Y%m%df%H'))
             filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP',basename_raw)
-            for i in range(3):
+            for i in range(config.download_attempts):
                 try:
                     # Download file from THREDDS
-                    url = self._url_constructor(2, dt)
+                    url = self._url_constructor(2, variable, dt)
                     urllib.request.urlretrieve(url, filename_raw)
-                    files.append(filename_raw.replace('_r.nc','.nc'))
+                    files.append(filename_raw)
                     break
                 except:
                     if self.simulation.verbose:
-                        print('Request to GFS server failed')
-                    print('GFS download failed for for time %s' % dt)
-                    print('Trying again in 30 seconds')
+                        print('GFS download failed for for time %s' % dt)
+                        print('Trying again in 30 seconds')
                     time.sleep(30)
                     continue
-            # Fix time-axis name to be consistent across downloads
-            with xr.open_dataset(filename_raw) as xrds:
-                time_name = xrds[self.var_names_archive['uwind']].dims[0]
-                if time_name != 'time':
-                    xrds = xrds.rename_dims({time_name : 'time'}
-                              ).rename_vars({time_name : 'time'})
-                xrds.to_netcdf(filename_raw.replace('_r.nc','.nc'))
-            os.remove(filename_raw)
 
         # Merge into one dataset
-        with xr.open_mfdataset(files, data_vars='minimal') as xrds:
-            basename_merged = 'GFS_met_%s_%s.nc' % (dti.index[0].strftime('%Y%m%d'),
-                                                    dti.index[-1].strftime('%Y%m%d'))
-            filename_merged = os.path.join(self.simulation._parentdir,'data','NCEP',basename_merged)
-            xrds = xrds.rename({v: k for k, v in self.var_names_archive.items()})
-            xrds.to_netcdf(filename_merged)
+        if variable not in ['dlwrf','dswrf']:
+            with xr.open_mfdataset(files, data_vars='minimal', preprocess=self._rename_time) as xrds:
+                xrds = xrds.rename({self.var_names[variable], variable})
+                basename_merged = 'GFS_%s_%s_%s.nc' % (variable, dti.index[0].strftime('%Y%m%d'),
+                                                       dti.index[-1].strftime('%Y%m%d'))
+                filename_merged = os.path.join(self.simulation._parentdir,'data','NCEP',basename_merged)
+                xrds.to_netcdf(filename_merged)
+        else:
+            with xr.open_mfdataset(files, data_vars='minimal', preprocess=self._rename_rad) as xrds:
+                basename_merged = 'GFS_%s_%s_%s.nc' % (variable, dti.index[0].strftime('%Y%m%d'),
+                                                       dti.index[-1].strftime('%Y%m%d'))
+                filename_merged = os.path.join(self.simulation._parentdir,'data','NCEP',basename_merged)
+                xrds.to_netcdf(filename_merged)
         [os.remove(f) for f in files] # Delete individual files
         return
 
-    def _url_constructor(self, server_idx=0, date=None):
+    def _rename_rad(self, ds):
+        """Pre-processing function for correcting the multiple possible names for radiation variables"""
+        ds = self._rename_time(ds, 'time2')
+        for suffix in self.rad_suffixes:
+            for variable in ['dlwrf','dswrf']:
+                try:
+                    ds = ds.rename({
+                        self.var_names[variable].replace(self.rad_suffixes[0], suffix),
+                        variable
+                    })
+                except:
+                    pass
+        return ds
+
+    def _url_constructor(self, server_idx=0, variable=None, date=None):
         """Construct THREDDS server URL for GFS met data"""
         base_url = r'{server}var={vars}&north={north}&west={west}'+\
             '&east={east}&south={south}&horizStride=1'+\
@@ -1395,30 +1430,40 @@ class _GFS(DataSource):
 
         if server_idx < 2:
             # Recent servers just need locations and variables
-            url = base_url.format(
-                server = self.servers[server_idx],
-                vars = '&var='.join(self.var_names_forecast.values()),
-                west = bbox[0],
-                east = bbox[1],
-                south = bbox[2],
-                north = bbox[3]
-            )
+            server = self.servers[server_idx]
+            var = '&var='.join(self.var_names.values())
         else:
             # Archive server also needs datetime specified throughout
             run_hr, frc_hr = divmod(date.hour,6)
-            url = base_url.format(
-                server = self.servers[server_idx].format(
-                    yyyy = date.strftime('%Y'),
-                    mmdd = date.strftime('%m%d'),
-                    run_hr = str(run_hr*6).zfill(2),
-                    frc_hr = str(frc_hr).zfill(3)
-                ),
-                vars = '&var='.join(self.var_names_archive.values()),
-                west = bbox[0],
-                east = bbox[1],
-                south = bbox[2],
-                north = bbox[3]
+            if variable not in ['dlwrf','dswrf']:
+                var = self.var_names[variable]
+            else:
+                if frc_hr == 3:
+                    var = self.var_names[variable].replace(self.rad_suffixes[0], self.rad_suffixes[1])
+                elif run_hr != 0:
+                    run_hr -= 1
+                    frc_hr += 6
+                    var = self.var_names[variable].replace(self.rad_suffixes[0], self.rad_suffixes[2])
+                else:
+                    date -= pd.to_timedelta('1D')
+                    run_hr = 3
+                    frc_hr = 6
+                    var = self.var_names[variable].replace(self.rad_suffixes[0], self.rad_suffixes[2])
+            server = self.servers[server_idx].format(
+                yyyy = date.strftime('%Y'),
+                mmdd = date.strftime('%m%d'),
+                run_hr = str(run_hr*6).zfill(2),
+                frc_hr = str(frc_hr).zfill(3)
             )
+        
+        url = base_url.format(
+            server = server,
+            vars = var,
+            west = bbox[0],
+            east = bbox[1],
+            south = bbox[2],
+            north = bbox[3]
+        )
         return fr"{url}"
 
 #--------------------------------------------------------------
@@ -1776,7 +1821,7 @@ class _HYCOM(DataSource):
         **Inputs**
             None expected. Data is saved by default, no outputs are returned.
         **Outputs**
-            {variable}_HYCOM_{date}.nc (NetCDF) : Saves a NetCDF file for each
+            HYCOM_{variable}_{date}.nc (NetCDF) : Saves a NetCDF file for each
                 variable (wse, u, v, temp, salinity) for each day of the simulation
         """
         from concurrent.futures import ThreadPoolExecutor

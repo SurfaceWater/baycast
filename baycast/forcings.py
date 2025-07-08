@@ -725,10 +725,6 @@ class Meteorology():
         """
         self._update_priority()
         try:
-            self.reformat_ncep('GDAS')
-        except:
-            pass
-        try:
             self.reformat_ncep('GFS')
         except:
             pass
@@ -749,10 +745,10 @@ class Meteorology():
         """
         Function checks data directory to make sure source priority is up-to-date
         """
-        self.met_priority = {'GDAS':1,'GFS':1,'NAM':1,'NARR':1}
+        self.met_priority = {'GFS':1,'NAM':1,'NARR':1}
         ncep_files = '-'.join(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','*met*.nc')))
         narr_files = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','*met*.nc'))
-        if any([s in ncep_files for s in ['GFS','NAM','GDAS']]) and (len(narr_files)>0):
+        if any([s in ncep_files for s in ['GFS','NAM']]) and (len(narr_files)>0):
             self.met_priority['NARR'] = 2
         elif (len(narr_files)==0) and all([s in ncep_files for s in ['GFS','NAM']]):
             self.met_priority['NAM'] = 2
@@ -763,7 +759,7 @@ class Meteorology():
         Batch function for finding downloaded GFS/GDAS/NAM data and reformatting it to SCHISM expectations
         """
         self._update_priority()
-        filenames_raw = sorted(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP',source+'_met*.nc')))
+        filenames_raw = sorted(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP',source+'_*.nc')))
         for n, filename_raw in enumerate(filenames_raw):
             # Open file and reformat variables
             met = xr.open_dataset(filename_raw)
