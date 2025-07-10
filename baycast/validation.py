@@ -159,7 +159,6 @@ class Validation():
         at USGS gages.
         """
         from dataretrieval import nwis
-        import utm
         if self.verbose:
             # Function is way too verbose by default, use this to change behavior
             reset_verbose = True
