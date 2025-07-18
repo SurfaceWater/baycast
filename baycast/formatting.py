@@ -622,7 +622,7 @@ class IO_GEOM():
             pcoord = [Point(c[0], c[1]) for c in coordinates]
             # Find node indices
             idx = self.ndtree.nearest(pcoord).tolist()
-        except IndexError:
+        except:
             # Otherwise, this is just a single coordinate
             pcoord = Point(coordinates[0], coordinates[1])
             # Find node indices
@@ -665,7 +665,7 @@ class IO_GEOM():
             pcoord = [Point(c[0], c[1]) for c in coordinates]
             # Find node indices
             idx = self.ndtree_elem.nearest(pcoord).tolist()
-        except IndexError:
+        except:
             # Otherwise, this is just a single coordinate
             pcoord = Point(coordinates[0], coordinates[1])
             # Find node indices

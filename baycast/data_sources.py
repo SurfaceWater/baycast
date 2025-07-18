@@ -1376,7 +1376,7 @@ class _GFS(DataSource):
         """
         # Figure out date range for which we want data
         begin_date = (self.simulation.time_start - pd.Timedelta('1 day')).normalize()
-        end_date = min(self.simulation.time_now - pd.Timedelta('6 days'),
+        end_date = min(self.simulation.time_now - pd.Timedelta('4 days'),
                        self.simulation.time_end).normalize()
 
         dti = self._initialize_datetime_df(begin_date, end_date, freq="3H")
