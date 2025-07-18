@@ -7,10 +7,10 @@
 #SBATCH -J run2025                 # Job name
 #SBATCH -o run2025_%j.o            # Name of stdout output file
 #SBATCH -e run2025_%j.e            # Name of stderr error file
-#SBATCH -p normal                 # Queue (partition) name
+#SBATCH -p development                 # Queue (partition) name
 #SBATCH -N 1                      # Total # of nodes 
 #SBATCH -n 112                    # Total # of mpi tasks
-#SBATCH -t 06:00:00               # Run time (hh:mm:ss)
+#SBATCH -t 02:00:00               # Run time (hh:mm:ss)
 #SBATCH --mail-type=all           # Send email at begin and end of job
 #SBATCH -A ADCIRC                 # Project/Allocation name
 #SBATCH --mail-user=kyleawright@utexas.edu
