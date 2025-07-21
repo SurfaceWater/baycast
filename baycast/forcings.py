@@ -318,7 +318,7 @@ class Ocean():
 
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_start - pd.Timedelta('1 day')
-        end_date = self.simulation.time_end + pd.Timedelta('1 day')
+        end_date = self.simulation.time_end # + pd.Timedelta('1 day')
 
         # Filter only files within valid time range
         hycom_files = [f for f in hycom_files if self.hycom_file_date(f) >= begin_date and self.hycom_file_date(f) <= end_date]
