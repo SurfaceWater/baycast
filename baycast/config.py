@@ -17,8 +17,8 @@ verbose = False
 # Can either specify BOTH hindcast and forecast length OR BOTH start time and duration
 hindcast_length = None #'7 days' # Simulation hindcast days (str) e.g. '7 days' (past 7 days), or None
 forecast_length = None #'5 days' # Simulation forecast days (str) e.g. '5 days' (today + next 4 days), or None
-time_start = '2025-07-14 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
-time_end = '2025-07-26 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
+time_start = '2025-07-18 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
+time_end = '2025-07-28 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
 duration = None # Total simulation length (str) e.g. '35 days', or None
 # If two of start/end/duration are specified, default hindcast/forecast length are ignored
 timestep = 150 # Model timestep in seconds (default 150)
@@ -468,7 +468,7 @@ display_settings = {
         'quiv_cmap':'viridis_r', 'qmin':10, 'qmax':36},
     'temperature' : {
         'cmap':'RdBu_r', 'vmin':10, 'vmax':32, 'facecolor':'slategrey',
-        'show_bnd':True, 'bnd_alpha':1, 'label':'Water Temperature', 'units':'$^\circ C$',
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Water Temperature', 'units':r'$^\circ C$',
         'quiv_cmap':'RdBu_r', 'qmin':10, 'qmax':32},
     'wse' : {
         'cmap':'cmo.ice', 'vmin':-0.4, 'vmax':0.6, 'facecolor':'gainsboro',

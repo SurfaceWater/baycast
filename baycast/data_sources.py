@@ -1861,7 +1861,7 @@ class _HYCOM(DataSource):
         
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_start - pd.Timedelta('1 day')
-        end_date = self.simulation.time_end + pd.Timedelta('1 day')
+        end_date = self.simulation.time_end # + pd.Timedelta('1 day')
         
         days = self._initialize_datetime_df(begin_date, end_date, freq="1D")
         
