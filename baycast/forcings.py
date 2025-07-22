@@ -1918,4 +1918,7 @@ class Hotstart():
             # Optionally delete the individual partitions
             if delete_old:
                 [os.remove(f) for f in hot_files_tstep]
+        # Lastly optionally delete local to global
+        if delete_old:
+            [os.remove(f) for f in l2g_files]
         return

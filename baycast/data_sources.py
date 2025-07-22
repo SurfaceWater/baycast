@@ -1307,14 +1307,17 @@ class _GFS(DataSource):
         if not starts_near_present:
             self._get_archive_met()
         if ends_near_present:
-            self._get_forecast_met()
+            try:
+                self._get_forecast_met(0)
+            except:
+                self._get_forecast_met(1)
 
         if self.simulation.verbose:
             print("Winds successfully downloaded from GFS!")
         # save is by default true, output is disabled
         return
 
-    def _get_forecast_met(self,
+    def _get_forecast_met(self, server_idx=0,
                           **kwargs):
         """
         Download GFS meteorological data from short-term storage
@@ -1325,18 +1328,18 @@ class _GFS(DataSource):
         basename_raw = 'GFS_met_%s_%s_r.nc' % (first.strftime('%Y%m%d'), last.strftime('%Y%m%d'))
         filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP',basename_raw)
 
-        for idx in range(2):
+        for i in range(config.download_attempts):
             try:
                 # Download file from THREDDS
-                url = self._url_constructor(idx)
+                url = self._url_constructor(server_idx)
                 urllib.request.urlretrieve(url, filename_raw)
                 break
             except:
-                if self.simulation.verbose:
-                    print('Request to GFS server failed, trying next option')
+                print('Request to GFS server %s failed, trying again in two minutes' % server_idx)
+                time.sleep(120)
                 continue
         else:
-            raise Exception('All servers for GFS forecast download failed')
+            raise RuntimeError('GFS download failed from server %s after multiple attempts' % server_idx)
         with xr.open_dataset(filename_raw) as xrds:
             xrds = xrds.rename({v: k for k, v in self.var_names.items()})
             xrds.to_netcdf(filename_raw.replace('_r.nc','.nc'))
@@ -1872,7 +1875,7 @@ class _HYCOM(DataSource):
                 continue # If we already have it, skip download
             # Otherwise, download file from THREDDS
             url = self._url_constructor(var, day)
-            for i in range(5):
+            for i in range(config.download_attempts):
                 try:
                     urllib.request.urlretrieve(url, filename_var)
                     break

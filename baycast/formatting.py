@@ -28,6 +28,9 @@ class IO_GEOM():
         self.read_gr3() # Load horizontal mesh, coordinates needed for data download
         self.read_vgrid() # Load vertical mesh, needed for BC interpolation
         z = self.compute_zcor() # Compute vertical coordinates
+        
+        self._outdir = os.path.join(config._parentdir,'outputs',
+            self.time_start.strftime('%Y%m%d')+'_'+self.time_end.strftime('%Y%m%d'))
 
     #------------------------------------------------------------------------------
     # Input File Manipulation
@@ -128,12 +131,14 @@ class IO_GEOM():
         This folder will store all simulation outputs.
         """
         # Move outputs into storage
-        self._outdir = os.path.join(config._parentdir,'outputs',
-            self.time_start.strftime('%Y%m%d')+'_'+self.time_end.strftime('%Y%m%d'))
         shutil.move(os.path.join(self._simdir,'outputs'), self._outdir)
         # Create validation folder in that directory
         self._validation_dir = os.path.join(self._outdir,'validation')
         os.makedirs(self._validation_dir, exist_ok=True)
+        
+        extra_files = glob.glob(os.path.join(self._outdir,'max*000*'))
+        extra_files.extend(glob.glob(os.path.join(self._outdir,'nonfatal*')))
+        [os.remove(f) for f in extra_files] # Delete individual files
         return
 
     def initialize_dir(self, clear_forcings=True):
