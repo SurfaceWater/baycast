@@ -202,11 +202,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
             self.meteorology
         ]
         for force in forces:
-            # try:
             force.generate()
-            # except Exception as ec:
-                # print ('Failed to generate %s forcing with following error:' % str(force))
-                # print(ec)
+
         if self.hotstart_from_HYCOM:
             self.hotstart.generate()
         return
