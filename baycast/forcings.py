@@ -1390,6 +1390,8 @@ class Fluvial():
             expected by SCHISM.
         """
         # Do pre-processing for flow and temp
+        self.build_baseline('flow')
+        self.build_baseline('temp')
         flows = self.build_hindcast('flow')
         temps = self.build_hindcast('temp')
         if self.simulation.simulation_mode == 'forecast':
@@ -1530,6 +1532,8 @@ class Fluvial():
             Pandas dataframe containing cleaned hindcast data, with one column for each inflow
         """
         keyterm = {'flow':'gage_IDs','temp':'temp_IDs'}
+        if getattr(self,keyword+'_baseline',None) is None:
+            raise ValueError("No baseline attribute found, run 'build_baseline' first")
 
         dfs = []
         # Use glob to find all files with 'flow' in the filename
@@ -1541,7 +1545,7 @@ class Fluvial():
         df = pd.concat(dfs, axis=1)
         
         # First gap-filling:
-        df = df.interpolate(method='linear', limit=7).ffill().bfill() # newer pandas allows limit_area='outside' for ffill/bfill, add asap
+        df = df.interpolate(method='linear', limit=7).ffill(limit_area='outside').bfill(limit_area='outside') # newer pandas allows limit_area='outside' for ffill/bfill, add asap
         
         # Initialize a new container for the inflows matching the simulation window
         data = DataSource._initialize_datetime_df(
@@ -1556,20 +1560,36 @@ class Fluvial():
             for n, gage_ID in enumerate(inflow[keyterm[keyword]]):
                 gage_ID = gage_ID.replace('I','') # Delete I from IBWC gages
                 if '|' not in gage_ID:
-                    try:
-                        # If there's only one option, just find column and add data
-                        gage_col = [col for col in df.columns if gage_ID in col][0]
-                        if n==0:
+                    if n==0:
+                        try:
+                            # If there's only one option, just find column and add data
+                            gage_col = [col for col in df.columns if gage_ID in col][0]
                             # Replace NaNs with flow data
                             data[inflow['name']] = data[inflow['name']].fillna(df[gage_col])
-                        elif n>0 and keyword=='flows':
+                        except:
+                            # If no data is available at that gage, use baseline
+                            print('No data available for gage %s. Trying baseline.' % gage_ID)
+                            try:
+                                # Replace NaNs with baseline data
+                                data[inflow['name']] = data[inflow['name']].fillna(
+                                    getattr(self,keyword+'_baseline',None)[gage_ID])
+                            except:
+                                print('No baseline available for gage %s.' % gage_ID)
+                                continue
+                    elif n>0 and keyword=='flows':
+                        try:
                             # Sum over inflows
+                            gage_col = [col for col in df.columns if gage_ID in col][0]
                             data[inflow['name']] += df[gage_col]
-                    except:
-                        # If data is completely missing, need to initiate gap-filling procedure
-                        print('No data available for gage %s. Using baseline.' % gage_ID)
-                        # TO-DO: Add baseline gapfilling
-                        continue
+                        except:
+                            # If no data is available at that gage, use baseline
+                            print('No data available for gage %s. Trying baseline.' % gage_ID)
+                            try:
+                                # Add the baseline as a placeholder
+                                data[inflow['name']] += self.flow_baseline[gage_ID]
+                            except:
+                                print('No baseline available for gage %s.' % gage_ID)
+                                continue
                 else:
                     # For multiple options, initialize a new container for just that river
                     multiflow = DataSource._initialize_datetime_df(
@@ -1583,6 +1603,12 @@ class Fluvial():
                             multiflow[inflow['name']] = multiflow[inflow['name']].fillna(df[gage_col])
                         except:
                             continue
+                    # After checking all options, try to fill any remaining NaNs in multiflow with best baseline
+                    try:
+                        multiflow[inflow['name']] = multiflow[inflow['name']].fillna(
+                            getattr(self,keyword+'_baseline',None)[gage_options[0]])
+                    except:
+                        pass
                     # Once that river has been processed, either fill or add that data to inflow. 
                     if n==0:
                         data[inflow['name']] = data[inflow['name']].fillna(multiflow[inflow['name']])
@@ -1601,6 +1627,41 @@ class Fluvial():
         At the moment, just carry present day forward for all data. Update with better approach later.
         """
         return data.ffill()
+
+    def build_baseline(self, keyword='flow', window_size=62):
+        """
+        Function builds a 'baseline' DataFrame, which contains the historical
+        monthly average for that gage (post-processed with a rolling average
+        window of size 'window_size' days to smooth out month-to-month variability)
+        
+        **Inputs**
+            keyword (str) : 'flow' or 'temp', datatype for which to build baseline
+            window_size (int) : Number of days used in moving-average filter
+        **Outputs**
+            pandas.DataFrame containing the dates of the simulation with baseline
+            data for each gage for which we have monthly data is saved as an
+            attribute of this Fluvial object.
+        """
+        # Load monthly data
+        avg_monthly = pd.read_csv(os.path.join('data','avg_monthly_%s.csv' % keyword), index_col=0)
+        # Expand monthly dataframe into daily
+        expanded_monthly = DataSource._initialize_datetime_df(
+            self.simulation.time_start - pd.to_timedelta('15 days'),
+            self.simulation.time_end + pd.to_timedelta('15 days'),
+            '1D').tz_localize(None)
+        # Extract month from date
+        expanded_monthly['month'] = expanded_monthly.index.month
+        # Fill missing values using monthly_df
+        for gage in avg_monthly.columns:
+            expanded_monthly[gage] = expanded_monthly.apply(
+                lambda row: avg_monthly.loc[row['month'], gage], axis=1)
+        # Get rid of month column
+        expanded_monthly = expanded_monthly.drop('month', axis=1)
+        # Apply 1-month rolling average to smooth out curve
+        expanded_monthly = expanded_monthly.rolling(window_size, center=True, min_periods=1).mean()
+        # Save to attribute
+        setattr(self, keyword+'_baseline', expanded_monthly)
+        return
 
 class Hotstart():
     """

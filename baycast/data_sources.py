@@ -576,8 +576,8 @@ class _NOAA(DataSource):
             temps (pandas.Dataframe) : Water temperature observations.
                 Only returned if output flag is True.
         """
-        # Date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        # Date range for which we want data, add buffer
+        begin_date = self.simulation.time_start - pd.Timedelta('3 days')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:
@@ -753,7 +753,7 @@ class _USGS(DataSource):
                 Only returned if output flag is True.
         """
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('3 days')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
             end = None # No need to specify
@@ -929,7 +929,7 @@ class _USGS(DataSource):
                 Only returned if output flag is True.
         """
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('3 days')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
             end = None # No need to specify
@@ -1084,7 +1084,7 @@ class _IBWC(DataSource):
                 Only returned if output flag is True.
         """
         # Figure out date range for which we want data, add 1-day buffer
-        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        begin_date = self.simulation.time_start - pd.Timedelta('3 days')
         if self.simulation.simulation_mode == 'forecast':
             end_date = self.simulation.time_now
         else:

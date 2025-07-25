@@ -4,10 +4,10 @@
 #   *** MPI Job in Normal Queue ***
 #----------------------------------------------------
 
-#SBATCH -J run2025                 # Job name
-#SBATCH -o run2025_%j.o            # Name of stdout output file
-#SBATCH -e run2025_%j.e            # Name of stderr error file
-#SBATCH -p development                 # Queue (partition) name
+#SBATCH -J rforecast              # Job name
+#SBATCH -o rforecast_%j.o         # Name of stdout output file
+#SBATCH -e rforecast_%j.e         # Name of stderr error file
+#SBATCH -p development            # Queue (partition) name
 #SBATCH -N 1                      # Total # of nodes 
 #SBATCH -n 112                    # Total # of mpi tasks
 #SBATCH -t 02:00:00               # Run time (hh:mm:ss)
@@ -28,4 +28,4 @@ ibrun ./pschism_LS6_Intel_EVAP_VL.cad100e5 8
 python ../sim_forecast_postprocess.py
 
 # Delete slurm files
-#rm run2025*
+#rm rforecast*

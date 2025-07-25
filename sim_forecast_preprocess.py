@@ -37,5 +37,3 @@ baycast.HYCOM.get_dataset('ocean', sim)
 # Prepare model
 #------------------------------------------------------------------------------
 sim.preprocess()
-
-# sim.meteorology.generate()
