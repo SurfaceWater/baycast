@@ -1643,7 +1643,8 @@ class Fluvial():
             attribute of this Fluvial object.
         """
         # Load monthly data
-        avg_monthly = pd.read_csv(os.path.join('data','avg_monthly_%s.csv' % keyword), index_col=0)
+        avg_monthly = pd.read_csv(os.path.join(self.simulation._parentdir,
+            'data','avg_monthly_%s.csv' % keyword), index_col=0)
         # Expand monthly dataframe into daily
         expanded_monthly = DataSource._initialize_datetime_df(
             self.simulation.time_start - pd.to_timedelta('15 days'),
