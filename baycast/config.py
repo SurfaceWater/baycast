@@ -41,7 +41,7 @@ use_hotbase = False # Whether to initialize hotstart from previous run
 hotbase_co_depth = 20 # Cut-off depth for initializing with hotbase from previous run
 prefer_filtered_Q = True # Prefer "tidally filtered" discharge from USGS if available?
 download_attempts = 5 # Number of attempts to download environmental files before failing
-# met_priority = {'GDAS':1,'NAM':2,'GFS':3,'NARR':4} # Priority level for each meteorology, higher # == higher priority
+# met_priority = {'NAM':2,'GFS':3,'NARR':4} # Priority level for each meteorology, higher # == higher priority
 
 inflow_settings = [
     {
@@ -137,7 +137,7 @@ inflow_settings = [
     },{
     'name':"Trinity River",
     'type':'gage',
-    'gage_IDs':['08077252|08067250|08067000'], # Added redundancy
+    'gage_IDs':['08067252|08067250|08067000'], # Added redundancy
     'temp_IDs':['08067252|08067000'],
     'lat':29.87971100,
     'lon':-94.74161800,
@@ -146,7 +146,7 @@ inflow_settings = [
     },{
     'name':"Trinity Floodplain", # Not present in rivers.bp
     'type':'gage',
-    'gage_IDs':['08077252|08067250|08067000'],
+    'gage_IDs':['08067252|08067250|08067000'],
     'temp_IDs':['08067252|08067000'],
     'lat':29.870763,
     'lon':-94.785713,
