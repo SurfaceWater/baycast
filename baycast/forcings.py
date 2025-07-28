@@ -1681,6 +1681,26 @@ class Hotstart():
     def __str__(self):
         return 'hotstart'
 
+    def update(self):
+        """
+        Function finds the appropriate hotstart file on disk from a previous
+        run and copies it to the input directory
+        """
+        # Determine filename based on start date
+        hot_filename = 'hotstart_%s.nc' % self.simulation.time_start.strftime('%Y%m%d')
+        # Locate the most recent file with that name on disk
+        hot_output_path = sorted(glob.glob(os.path.join(
+            self.simulation._parentdir,'outputs','*',hot_filename)))[-1]
+        # Path to the hotstart file in the input directory
+        hot_input_path = os.path.join(self.simulation._simdir,'hotstart.nc')
+        try:
+            os.remove(hot_input_path)
+        except:
+            pass
+        # Copy desired hotstart file to input directory and rename it
+        shutil.copy2(hot_output_path, hot_input_path)
+        return
+
     def generate(self):
         """
         Function creates an initialization file used to "hot start" tracers

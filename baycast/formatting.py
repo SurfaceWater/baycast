@@ -1695,11 +1695,13 @@ class IO_GEOM():
                 pass
         return
 
-    def load_outputs(self, folder):
+    def load_outputs(self, folder=None):
         """
         Function stores a memory-efficient attribute named "outputs" for
         accessing the model outputs in the specified folder.
         """
+        if folder is None:
+            folder = self._outdir
         outfiles = glob.glob(os.path.join(folder,'*_3D_*.nc'))
         self.outputs = xr.open_mfdataset(outfiles, data_vars='minimal')
         # Also read datum shift factor for validation
