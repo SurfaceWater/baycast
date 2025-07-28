@@ -206,6 +206,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
 
         if self.hotstart_from_HYCOM:
             self.hotstart.generate()
+        else:
+            self.hotstart.update()
         return
 
     def run(self):
@@ -248,11 +250,6 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.write_hydro_2D_depth(self._outdir)
         self.write_chem_3D(self._outdir)
         self.write_hydro_3D(self._outdir)
-        
-        # Initialize validation file
-        validation_path = os.path.join(self._validation_dir, 'statistics_%s.csv' % (
-            self.time_now.strftime('%Y%m%d')))
-        self.stats = Stats(validation_path)
         return
 
     def validate(self, **kwargs):
@@ -262,11 +259,16 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         All validation information will get stored in self._validation_dir
         """
-        ax = self.show()
+        # Initialize validation file
+        validation_path = os.path.join(self._validation_dir, 'statistics_%s.csv' % (
+            self.time_now.strftime('%Y%m%d')))
+        self.stats = Stats(validation_path)
+        
+        # ax = self.show()
         
         try:
             NOAA_IDs = self.validate_wse_NOAA(**kwargs)
-            ax = self.show_stations(NOAA, NOAA_IDs, ax=ax, color='tab:red', marker='v')
+            # ax = self.show_stations(NOAA, NOAA_IDs, ax=ax, color='tab:red', marker='v')
         except Exception as er:
             print('NOAA water level validation failed with the following error:')
             print(er)
@@ -274,7 +276,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         try:
             USGS_IDs = self.validate_wse_USGS(**kwargs)
-            ax = self.show_stations(USGS, USGS_IDs, ax=ax, color='tab:pink', marker='v')
+            # ax = self.show_stations(USGS, USGS_IDs, ax=ax, color='tab:pink', marker='v')
         except Exception as er:
             print('USGS water level validation failed with the following error:')
             print(er)
@@ -282,7 +284,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         try:
             cur_IDs = self.validate_currents_NOAA(**kwargs)
-            ax = self.show_stations(NOAA, cur_IDs, ax=ax, color='tab:red', marker='P')
+            # ax = self.show_stations(NOAA, cur_IDs, ax=ax, color='tab:red', marker='P')
         except Exception as er:
             print('NOAA currents validation failed with the following error:')
             print(er)
@@ -290,12 +292,12 @@ class Simulation(IO_GEOM, Visualization, Validation):
         
         try:
             WDFT_IDs = self.validate_salinity_WDFT(**kwargs)
-            ax = self.show_stations(WDFT, WDFT_IDs, ax=ax, color='gold', marker='s')
+            # ax = self.show_stations(WDFT, WDFT_IDs, ax=ax, color='gold', marker='s')
         except Exception as er:
             print('WDFT salinity validation failed with the following error:')
             print(er)
             pass
-        del ax
+        # del ax
         return
 
 
