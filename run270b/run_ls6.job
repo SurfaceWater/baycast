@@ -15,8 +15,11 @@
 #SBATCH -A ADCIRC                 # Project/Allocation name
 #SBATCH --mail-user=kyleawright@utexas.edu
 
-source activate base
+source /home1/06860/wrightky/miniforge3/bin/activate base
 conda activate spill
+
+# File management
+mv ../outputs/2025*/hotstart_*.nc ../outputs/Hotstart_Collection/
 
 # Pre-process model
 python ../sim_forecast_preprocess.py
@@ -26,6 +29,3 @@ ibrun ./pschism_LS6_Intel_EVAP_VL.cad100e5 8
 
 # Post-process model
 python ../sim_forecast_postprocess.py
-
-# Delete slurm files
-#rm rforecast*
