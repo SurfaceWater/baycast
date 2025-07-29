@@ -1690,7 +1690,7 @@ class Hotstart():
         hot_filename = 'hotstart_%s.nc' % self.simulation.time_start.strftime('%Y%m%d')
         # Locate the most recent file with that name on disk
         hot_output_path = sorted(glob.glob(os.path.join(
-            self.simulation._parentdir,'outputs','*',hot_filename)))[-1]
+            self.simulation._parentdir,'outputs','Hotstart_Collection',hot_filename)))[-1]
         # Path to the hotstart file in the input directory
         hot_input_path = os.path.join(self.simulation._simdir,'hotstart.nc')
         try:
