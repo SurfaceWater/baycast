@@ -7,8 +7,8 @@ import os
 # Miscellaneous
 #---------------------------------------
 _parentdir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-_simdir = os.path.join(_parentdir,'run270b')
-model_version = '1.1.0'
+_simdir = os.path.join(_parentdir,'run270b22')
+model_version = '1.1.1'
 verbose = False
 
 #----------------------------------------
