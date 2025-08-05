@@ -30,12 +30,12 @@ nhot_write = 576 # Save new hotstart file every N timesteps (576*150 = new hotst
 #---------------------------------------
 # Environmental
 #---------------------------------------
-datum = 'NAVD' # Elevations natively in NAVD88
+datum = 'NAPGD2022' # Elevations natively in NAVD88
 validation_datum = 'MSL' # Elevations validated in MSL
 units = 'metric' # Options are english and metric
 tide_names = ['O1','K1','Q1','P1','M2','S2','K2','N2']
 tide_co_depth = 50 # Cut-off depth for applying tide potential
-boundary_wse_offset = 0.4 # Constant elevation to be added to water surf elev at BC
+boundary_wse_offset = 0.29 # Constant elevation to be added to water surf elev at BC
 hotstart_from_HYCOM = False # Whether to generate a new hotstart file from scratch
 use_hotbase = False # Whether to initialize hotstart from previous run
 hotbase_co_depth = 20 # Cut-off depth for initializing with hotbase from previous run
