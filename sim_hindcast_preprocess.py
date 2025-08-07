@@ -11,8 +11,8 @@ import baycast
 # Initialize simulation object
 #------------------------------------------------------------------------------
 sim = baycast.Simulation(
-    time_start = '2024-12-01 00:00:00',
-    time_end = '2025-01-02 00:00:00',
+    time_start = '2024-12-31 00:00:00',
+    time_end = '2025-07-31 00:00:00',
     nhot_write = 5760
 )
 
@@ -26,22 +26,22 @@ sim.initialize_dir(True)
 #------------------------------------------------------------------------------
 # sim.get_forcings()
 
-# _,u,i = sim.fluvial.sort_gage_IDs('gage_IDs')
-# baycast.USGS.get_dataset('streamflow', sim, IDs=u)
-# baycast.IBWC.get_dataset('streamflow', sim, IDs=i)
-# n,u,_ = sim.fluvial.sort_gage_IDs('temp_IDs')
-# baycast.NOAA.get_dataset('temperature', sim, IDs=n)
-# baycast.USGS.get_dataset('temperature', sim, IDs=u)
+_,u,i = sim.fluvial.sort_gage_IDs('gage_IDs')
+baycast.USGS.get_dataset('streamflow', sim, IDs=u)
+baycast.IBWC.get_dataset('streamflow', sim, IDs=i)
+n,u,_ = sim.fluvial.sort_gage_IDs('temp_IDs')
+baycast.NOAA.get_dataset('temperature', sim, IDs=n)
+baycast.USGS.get_dataset('temperature', sim, IDs=u)
 
-# baycast.NARR.get_dataset('meteorology', sim)
+baycast.NARR.get_dataset('meteorology', sim)
 
 # baycast.HYCOM.get_dataset('ocean', sim)
 
 #------------------------------------------------------------------------------
 # Prepare model
 #------------------------------------------------------------------------------
-# sim.preprocess()
+sim.preprocess()
 
-sim.tides.generate()
+# sim.tides.generate()
 
-sim.ocean.generate()
+# sim.ocean.generate()
