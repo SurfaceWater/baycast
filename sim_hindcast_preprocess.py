@@ -19,29 +19,31 @@ sim = baycast.Simulation(
 #------------------------------------------------------------------------------
 # Directory management
 #------------------------------------------------------------------------------
-sim.initialize_dir(True)
+# sim.initialize_dir(True)
 
 #------------------------------------------------------------------------------
 # Download all forcings
 #------------------------------------------------------------------------------
 # sim.get_forcings()
 
-_,u,i = sim.fluvial.sort_gage_IDs('gage_IDs')
-baycast.USGS.get_dataset('streamflow', sim, IDs=u)
-baycast.IBWC.get_dataset('streamflow', sim, IDs=i)
-n,u,_ = sim.fluvial.sort_gage_IDs('temp_IDs')
-baycast.NOAA.get_dataset('temperature', sim, IDs=n)
-baycast.USGS.get_dataset('temperature', sim, IDs=u)
+# _,u,i = sim.fluvial.sort_gage_IDs('gage_IDs')
+# baycast.USGS.get_dataset('streamflow', sim, IDs=u)
+# baycast.IBWC.get_dataset('streamflow', sim, IDs=i)
+# n,u,_ = sim.fluvial.sort_gage_IDs('temp_IDs')
+# baycast.NOAA.get_dataset('temperature', sim, IDs=n)
+# baycast.USGS.get_dataset('temperature', sim, IDs=u)
 
-baycast.NARR.get_dataset('meteorology', sim)
+# baycast.NARR.get_dataset('meteorology', sim)
 
 # baycast.HYCOM.get_dataset('ocean', sim)
 
 #------------------------------------------------------------------------------
 # Prepare model
 #------------------------------------------------------------------------------
-sim.preprocess()
+# sim.preprocess()
 
 # sim.tides.generate()
 
-# sim.ocean.generate()
+sim.ocean.generate()
+
+sim.fluvial.generate()
