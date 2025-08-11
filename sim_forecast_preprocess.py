@@ -38,4 +38,8 @@ baycast.USGS.get_dataset('temperature', sim, IDs=u)
 #------------------------------------------------------------------------------
 # Prepare model
 #------------------------------------------------------------------------------
-sim.preprocess()
+# sim.preprocess()
+
+sim.ocean.generate()
+sim.tides.generate()
+sim.fluvial.generate()
