@@ -10,14 +10,12 @@ import baycast
 #------------------------------------------------------------------------------
 # Initialize simulation object
 #------------------------------------------------------------------------------
-sim = baycast.Simulation(
-    time_start = '2025-07-29 00:00:00',
-    time_end = '2025-08-11 00:00:00')
+sim = baycast.Simulation()
 
 #------------------------------------------------------------------------------
 # Directory management
 #------------------------------------------------------------------------------
-sim.initialize_dir(False)
+sim.initialize_dir(True)
 
 #------------------------------------------------------------------------------
 # Download all forcings
@@ -31,15 +29,17 @@ n,u,_ = sim.fluvial.sort_gage_IDs('temp_IDs')
 baycast.NOAA.get_dataset('temperature', sim, IDs=n)
 baycast.USGS.get_dataset('temperature', sim, IDs=u)
 
-# baycast.GFS.get_dataset('meteorology', sim)
+baycast.GFS.get_dataset('meteorology', sim)
 
-# baycast.HYCOM.get_dataset('ocean', sim)
+baycast.HYCOM.get_dataset('ocean', sim)
 
 #------------------------------------------------------------------------------
 # Prepare model
 #------------------------------------------------------------------------------
-# sim.preprocess()
+sim.preprocess()
 
-sim.ocean.generate()
-sim.tides.generate()
-sim.fluvial.generate()
+# sim.ocean.generate()
+# sim.tides.generate()
+# sim.fluvial.generate()
+# sim.meteorology.generate()
+# sim.hotstart.update()
