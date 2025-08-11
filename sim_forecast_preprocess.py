@@ -31,7 +31,7 @@ n,u,_ = sim.fluvial.sort_gage_IDs('temp_IDs')
 baycast.NOAA.get_dataset('temperature', sim, IDs=n)
 baycast.USGS.get_dataset('temperature', sim, IDs=u)
 
-baycast.GFS.get_dataset('meteorology', sim)
+# baycast.GFS.get_dataset('meteorology', sim)
 
 # baycast.HYCOM.get_dataset('ocean', sim)
 
