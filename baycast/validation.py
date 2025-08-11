@@ -85,11 +85,8 @@ class Validation():
                     #-------------------------------
                     dt = pd.to_datetime(self.outputs['time']).tz_localize(None)
                     # Create dataframe for modeled wse
-                    datum_shift = 0
-                    # if config.validation_datum != config.datum:
-                        # datum_shift = float(self.navd_to_msl[idx])
                     model_wse = pd.DataFrame({'datetime':dt,
-                        ID:self.outputs['wse'][:,idx] - datum_shift}).set_index('datetime')
+                        ID:self.outputs['wse'][:,idx]}).set_index('datetime')
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_timeseries(ID, wse, model_wse)
                     if save_data:

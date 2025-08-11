@@ -10,12 +10,14 @@ import baycast
 #------------------------------------------------------------------------------
 # Initialize simulation object
 #------------------------------------------------------------------------------
-sim = baycast.Simulation()
+sim = baycast.Simulation(
+    time_start = '2025-07-29 00:00:00',
+    time_end = '2025-08-12 00:00:00')
 
 #------------------------------------------------------------------------------
 # Directory management
 #------------------------------------------------------------------------------
-sim.initialize_dir(True)
+sim.initialize_dir(False)
 
 #------------------------------------------------------------------------------
 # Download all forcings
@@ -31,7 +33,7 @@ baycast.USGS.get_dataset('temperature', sim, IDs=u)
 
 baycast.GFS.get_dataset('meteorology', sim)
 
-baycast.HYCOM.get_dataset('ocean', sim)
+# baycast.HYCOM.get_dataset('ocean', sim)
 
 #------------------------------------------------------------------------------
 # Prepare model

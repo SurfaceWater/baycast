@@ -1704,8 +1704,6 @@ class IO_GEOM():
             folder = self._outdir
         outfiles = glob.glob(os.path.join(folder,'*_3D_*.nc'))
         self.outputs = xr.open_mfdataset(outfiles, data_vars='minimal')
-        # Also read datum shift factor for validation
-        self.read_gr3('navd_to_msl')
         return
 
     def find_outputs(self, variable, tind=-1, time=None, vlayer=-1, depth_avg=False):
