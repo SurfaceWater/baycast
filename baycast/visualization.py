@@ -221,7 +221,8 @@ class Visualization():
         return ax
 
     def show_outputs(self, variable, tind=-1, time=None,
-                     vlayer=-1, depth_avg=False, crop=[-97.85,-93.5,25.8,30.2], **kwargs):
+                     vlayer=-1, depth_avg=False, crop=[-97.85,-93.5,25.8,30.2],
+                     show_quiver=False, **kwargs):
         """
         Function that standardizes the process of displaying model outputs using the
         pre-defined display settings for each variable type. Requires model outputs
