@@ -11,8 +11,8 @@ import baycast
 # Initialize simulation object
 #------------------------------------------------------------------------------
 sim = baycast.Simulation(
-    time_start = '2024-12-31 00:00:00',
-    time_end = '2025-07-31 00:00:00',
+    time_start = '2019-12-02 00:00:00',
+    time_end = '2022-12-31 00:00:00',
     nhot_write = 5760
 )
 
