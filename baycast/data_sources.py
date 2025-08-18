@@ -170,6 +170,41 @@ class _NOAA(DataSource):
         st = nc.Station(ID)
         return st.lat_lon['lat'], st.lat_lon['lon']
 
+    def get_currents_coordinates(self, ID):
+        """
+        Function will return the projected lat,lon coordinates of the
+        "real time bin" of a currents station
+
+        **Inputs**
+            ID (str) : ID of station
+        **Outputs**
+            latitude (float) : Station latitude
+            longitude (float) : Station longitude
+        """
+        meters_per_deg = 111278 # approx meters per degree near tx coast
+        # Connect to station to get location
+        st = nc.Station(ID)
+        lat, lon = st.lat_lon['lat'], st.lat_lon['lon']
+        sensor_depth = np.nan # initialize
+        
+        df = pd.read_csv(os.path.join(config._parentdir,'data','currents_angles.csv'))
+        try:
+            df = df[df['ID']==ID]
+            if df['orientation'].values[0] == 'side':
+                sensor_depth = float(df['sensor_depth_m']) # depth of sensor below surface
+                angle = float(df['assumed_dir_deg']) # angle in which sensor is looking
+
+                rtb = st.bins['real_time_bin']-1 # bin NOAA uses for real-time data
+                dist = st.bins['bins'][rtb]['distance'] # distance to that bin
+
+                lat += (dist/meters_per_deg)*np.sin(np.pi*angle/180.) # y-shift
+                lon += (dist/meters_per_deg)*np.cos(np.pi*angle/180.) # x-shift
+        except:
+            # ID must not have data in the CSV, return station coord
+            pass
+        
+        return lat, lon, sensor_depth
+
     def _get_waterlevels(self,
                          IDs,
                          save=True,
@@ -767,22 +802,25 @@ class _USGS(DataSource):
 
         # Loop through USGS gage IDs
         for n, ID in enumerate(IDs):
-            filt_unavailable = False # Initialize flag
+            filt_unavailable = True # Initialize flag
             # If we want "tidally filtered Q", check for parameter 72137
             if config.prefer_filtered_Q:
-                # Request streamflow
-                gage_flow = nwis.get_record(sites=ID, service='dv', 
-                                            start=begin_date.strftime('%Y-%m-%d'),
-                                            end=end, parameterCd='72137')
-                # If we got data back, great! Tidally filtered is available
-                if not gage_flow.empty:
-                    mean_key = '72137_Mean'
-                    suffix = 'F' # F indicates end product is 'filtered'
-                else:
-                    # If we didn't, tidally filtered data must not exist here
-                    filt_unavailable = True
-                    mean_key = '00060_Mean'
-                    suffix = 'R' # R indicates end product is 'raw'
+                try:
+                    # Request streamflow
+                    gage_flow = nwis.get_record(sites=ID, service='dv', 
+                                                start=begin_date.strftime('%Y-%m-%d'),
+                                                end=end, parameterCd='72137')
+                    # If we got data back, great! Tidally filtered is available
+                    if not gage_flow.empty:
+                        filt_unavailable = False
+                        mean_key = '72137_Mean'
+                        suffix = 'F' # F indicates end product is 'filtered'
+                    else:
+                        # If we didn't, tidally filtered data must not exist here
+                        mean_key = '00060_Mean'
+                        suffix = 'R' # R indicates end product is 'raw'
+                except:
+                    pass
             # If tidally filtered unavailable or we don't want it, request raw data
             if filt_unavailable or not config.prefer_filtered_Q:
                 # Request streamflow
@@ -990,32 +1028,34 @@ class _USGS(DataSource):
             Pandas series of the long-term monthly mean of that variable
         """
         variable = variable.replace('_','').lower()
-        # If variable is discharge, compute monthly mean
-        if variable in ['q','flow','streamflow','discharge']:
-            get_00060 = True # flag
-            if config.prefer_filtered_Q:
-                # Check for tidally filtered product
-                try:
+        monthly_mean = pd.DataFrame(index=np.arange(1,13)) # initialize
+        for ID in IDs:
+            # If variable is discharge, compute monthly mean
+            if variable in ['q','flow','streamflow','discharge']:
+                get_00060 = True # flag
+                if config.prefer_filtered_Q:
+                    # Check for tidally filtered product
+                    try:
+                        df,_ = nwis.get_stats(
+                            sites=ID, parameterCd='72137', statReportType='monthly', statTypeCd='mean')
+                        if not df.empty:
+                            get_00060 = False # If successful, don't download other product
+                    except:
+                        pass
+                # If flag didn't get updated, download normal Q instead
+                if get_00060:
                     df,_ = nwis.get_stats(
-                        sites=IDs, parameterCd='72137', statReportType='monthly', statTypeCd='mean')
-                    if not df.empty:
-                        get_00060 = False # If successful, don't download other product
-                except:
-                    pass
-            # If flag didn't get updated, download normal Q instead
-            if get_00060:
+                        sites=ID, parameterCd='00060', statReportType='monthly', statTypeCd='mean')
+                # Compute monthly mean and convert from cfs to m3/s
+                monthly_mean[ID] = df.groupby('month_nu')['mean_va'].mean()*0.028316847
+            # If variable is temperature, compute monthly mean
+            elif variable in ['t','temp','temperature','watertemp','watertemperature']:
                 df,_ = nwis.get_stats(
-                    sites=IDs, parameterCd='00060', statReportType='monthly', statTypeCd='mean')
-            # Compute monthly mean and convert from cfs to m3/s
-            monthly_mean = df.groupby('month_nu')['mean_va'].mean()*0.028316847
-        # If variable is temperature, compute monthly mean
-        elif variable in ['t','temp','temperature','watertemp','watertemperature']:
-            df,_ = nwis.get_stats(
-                sites=IDs, parameterCd='00010', statReportType='monthly', statTypeCd='mean')
-            monthly_mean = df.groupby('month_nu')['mean_va'].mean()
-        else:
-            print('Variable not recognized, only works for streamflow or temperature')
-            return
+                    sites=ID, parameterCd='00010', statReportType='monthly', statTypeCd='mean')
+                monthly_mean[ID] = df.groupby('month_nu')['mean_va'].mean()
+            else:
+                print('Variable not recognized, only works for streamflow or temperature')
+                return
         return monthly_mean
 
 #---------------------------------------------
