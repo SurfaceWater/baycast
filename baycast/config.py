@@ -7,8 +7,8 @@ import os
 # Miscellaneous
 #---------------------------------------
 _parentdir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-_simdir = os.path.join(_parentdir,'run270b22')
-model_version = '1.1.1'
+_simdir = os.path.join(_parentdir,'run270d')
+model_version = '1.1.2'
 verbose = False
 
 #----------------------------------------
@@ -141,7 +141,7 @@ inflow_settings = [
     'temp_IDs':['08067252|08067000'],
     'lat':29.87971100,
     'lon':-94.74161800,
-    'ratio':0.8,
+    'ratio':0.7,
     'notes':"10-30% of Trinity flow exits from floodplain [Tull et al]"
     },{
     'name':"Trinity Floodplain", # Not present in rivers.bp
@@ -150,7 +150,7 @@ inflow_settings = [
     'temp_IDs':['08067252|08067000'],
     'lat':29.870763,
     'lon':-94.785713,
-    'ratio':0.2,
+    'ratio':0.3,
     'notes':"10-30% of Trinity flow exits from floodplain [Tull et al]"
     },{
     'name':"Cedar Bayou", # Not present in rivers.bp
@@ -446,7 +446,25 @@ inflow_settings = [
     'temp_IDs':['08470500|8776604'],
     'lat':26.198947,
     'lon':-97.598775,
-    'ratio':1
+    'ratio':2
+    },{
+    'name':"Rancho Viejo Floodway",  # Added KW
+    'type':'gage',
+    'gage_IDs':['08474110'],
+    'temp_IDs':['08470500|8776604'],
+    'lat':25.999205,
+    'lon':-97.294817,
+    'ratio':1,
+    'notes':"Drainage from Cameron County canals in Brownsville"
+    },{
+    'name':"North Main Drain",  # Added KW
+    'type':'gage',
+    'gage_IDs':['08474108|08474095','08474300'],
+    'temp_IDs':['08470500|8776604'],
+    'lat':25.959080,
+    'lon':-97.375144,
+    'ratio':1,
+    'notes':"Drainage from North/Old Main Drains in Boca Chica"
     },{
     'name':"Rio Grande",
     'type':'gage',
@@ -495,4 +513,4 @@ display_settings = {
 # List of water level gages to exclude from validation due to known obstructions:
 exclude_gages = ['08211500','08162506','08188590','08077658','08030520',
                  '8775238','8775270','8775351','8775421','8776687',
-                 '8770590','8773156','8773963']
+                 '8770590','8773156','8773963','08177520','08474115']

@@ -1001,16 +1001,23 @@ class IO_GEOM():
                 pass
         return
 
-    def _depth_average(self, data):
+    def _depth_average(self, data, idx=None):
         """
         Helper function calculates the depth-average of a data array
         Assumes last axis of the data array is the vertical layers
         """
-        # Remove any nans in data
-        data = np.array(data)
-        data[np.isnan(data)] = 0
-        # Use trapezoidal rule over sigma for weighted average
-        depth_int_data = np.trapz(data, self.sigma, axis=-1)
+        try:
+            # Remove any nans in data
+            data = np.array(data)
+            data[np.isnan(data)] = 0
+            # Use trapezoidal rule over sigma for weighted average
+            depth_int_data = np.trapz(data, self.sigma, axis=-1)
+        except:
+            # Remove any nans in data
+            data = np.array(data)
+            data[np.isnan(data)] = 0
+            # Use trapezoidal rule over sigma for weighted average
+            depth_int_data = np.trapz(data, self.sigma[idx], axis=-1)
         return depth_int_data.astype(np.float32)
 
     def write_hydro_2D_depth(self, folder):
