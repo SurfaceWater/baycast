@@ -367,8 +367,8 @@ class Validation():
                     else:
                         # use depth-averaged model velocity for down/up-looking sensors
                         model_cur = pd.DataFrame({'datetime':dt,
-                            ID+'_u_avg':self._depth_average(self.outputs['u'][:,idx,:]),
-                            ID+'_v_avg':self._depth_average(self.outputs['v'][:,idx,:])}).set_index('datetime')
+                            ID+'_u_avg':self._depth_average(self.outputs['u'][:,idx,:],idx),
+                            ID+'_v_avg':self._depth_average(self.outputs['v'][:,idx,:],idx)}).set_index('datetime')
                             
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_2D_timeseries(
