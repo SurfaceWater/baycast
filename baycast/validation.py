@@ -311,6 +311,7 @@ class Validation():
 
         # Determine model bounding box
         left, right, bottom, top = self.bound_texas # self.get_bbox(buffer=buffer)
+        zcor = self.compute_zcor(np.nanmean(self.outputs['wse'], axis=0)) # Avg vertical levels
 
         # Find all tidal stations inside that bounding box
         IDs = NOAA.get_stations_from_bbox(
@@ -329,12 +330,10 @@ class Validation():
                 continue
 
             try:
-                st = nc.Station(ID) # Connect to station
-
                 #-----------------------------------------------------------
                 # Find obs coordinates, determine which model node to use
                 #-----------------------------------------------------------
-                stx, sty = st.lat_lon['lon'], st.lat_lon['lat']
+                sty, stx, sensor_depth = NOAA.get_currents_coordinates(ID)
                 idx = self.nearest_node([[stx, sty]])[0] # Find nearest model node
                 # Distance from station to nearest model node
                 dist = np.sqrt((self.x[idx] - stx)**2 + (self.y[idx] - sty)**2)
@@ -359,9 +358,18 @@ class Validation():
                     #-------------------------------
                     dt = pd.to_datetime(self.outputs['time']).tz_localize(None)
                     # Create dataframes for validating velocity magnitude
-                    model_cur = pd.DataFrame({'datetime':dt,
-                        ID+'_u_avg':self.outputs['u'][:,idx,-1],
-                        ID+'_v_avg':self.outputs['v'][:,idx,-1]}).set_index('datetime')
+                    if not np.isnan(sensor_depth):
+                        # use model velocity near the appropriate depth for side-looking sensors
+                        level = int(np.argmin(abs(-1*sensor_depth - zcor[idx])))
+                        model_cur = pd.DataFrame({'datetime':dt,
+                            ID+'_u_avg':self.outputs['u'][:,idx,level],
+                            ID+'_v_avg':self.outputs['v'][:,idx,level]}).set_index('datetime')
+                    else:
+                        # use depth-averaged model velocity for down/up-looking sensors
+                        model_cur = pd.DataFrame({'datetime':dt,
+                            ID+'_u_avg':self._depth_average(self.outputs['u'][:,idx,:],idx),
+                            ID+'_v_avg':self._depth_average(self.outputs['v'][:,idx,:],idx)}).set_index('datetime')
+                            
                     # Compute error stats
                     obs_vs_mod = self.stats.prepare_2D_timeseries(
                         ID+'_u_avg', ID+'_v_avg',
