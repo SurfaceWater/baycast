@@ -16,7 +16,7 @@ verbose = False
 #----------------------------------------
 # Can either specify BOTH hindcast and forecast length OR BOTH start time and duration
 hindcast_length = '2 days' # Simulation hindcast days (str) e.g. '7 days' (past 7 days), or None
-forecast_length = '7 days' # Simulation forecast days (str) e.g. '5 days' (today + next 4 days), or None
+forecast_length = '6 days' # Simulation forecast days (str) e.g. '5 days' (today + next 4 days), or None
 time_start = None # '2025-07-28 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
 time_end = None # '2025-08-05 00:00:00' # UTC start time (str, %Y-%m-%d %H:%M:%S) e.g. '2022-01-01 00:00:00', or None
 duration = None # Total simulation length (str) e.g. '35 days', or None
@@ -479,7 +479,7 @@ inflow_settings = [
 display_settings = {
     'bathy' : {
         'cmap':'cmo.deep_r', 'vmin':-25, 'vmax':0, 'facecolor':'whitesmoke',
-        'show_bnd':True, 'bnd_alpha':1, 'label':'Bathymetry Elevation', 'units':'m NAVD88'},
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Bathymetry Elevation', 'units':'m NAPGD2022'},
     'salinity' : {
         'cmap':'cmo.haline', 'vmin':0, 'vmax':36, 'facecolor':'whitesmoke',
         'show_bnd':True, 'bnd_alpha':1, 'label':'Salinity', 'units':'ppt',
@@ -490,7 +490,7 @@ display_settings = {
         'quiv_cmap':'RdBu_r', 'qmin':10, 'qmax':32},
     'wse' : {
         'cmap':'cmo.ice', 'vmin':-0.4, 'vmax':0.6, 'facecolor':'gainsboro',
-        'show_bnd':True, 'bnd_alpha':1, 'label':'Water Surface Elevation', 'units':'m NAVD88',
+        'show_bnd':True, 'bnd_alpha':1, 'label':'Water Surface Elevation', 'units':'m MSL',
         'quiv_cmap':'cmo.ice_r', 'qmin':-0.4, 'qmax':0.6},
     'currents' : {
         'cmap':'magma', 'vmin':0, 'vmax':0.75, 'facecolor':'gainsboro',
