@@ -7,12 +7,13 @@
 #SBATCH -J rhindcast              # Job name
 #SBATCH -o rhindcast_%j.o         # Name of stdout output file
 #SBATCH -e rhindcast_%j.e         # Name of stderr error file
-#SBATCH -p normal            # Queue (partition) name
+#SBATCH -p normal                 # Queue (partition) name
+#SBATCH --qos=vippj_p1000         # QOS name
 #SBATCH -N 2                      # Total # of nodes 
 #SBATCH -n 224                    # Total # of mpi tasks
 #SBATCH -t 48:00:00               # Run time (hh:mm:ss)
 #SBATCH --mail-type=all           # Send email at begin and end of job
-#SBATCH -A ADCIRC                 # Project/Allocation name
+#SBATCH -A DYNAMO                 # Project/Allocation name
 #SBATCH --mail-user=kyleawright@utexas.edu
 
 source /home1/06860/wrightky/miniforge3/bin/activate base

@@ -292,10 +292,201 @@ class Ocean():
         for attr, value in kwargs.items():
             setattr(self,attr,value)
 
+        self.files = [
+            {'filename':'elev2D.th.nc', 'nudging_filename':None, 'vars_hycom':'surf_el', 'vars_schism':'elev'},
+            {'filename':'TEM_3D.th.nc', 'nudging_filename':None, 'vars_hycom':'water_temp', 'vars_schism':'temp'},
+            {'filename':'SAL_3D.th.nc', 'nudging_filename':None, 'vars_hycom':'salinity', 'vars_schism':'salt'},
+            {'filename':'uv3D.th.nc', 'nudging_filename':None, 'vars_hycom':['water_u','water_v'], 'vars_schism':['u','v']},
+            {'filename':'TEM_nu.nc', 'nudging_filename':'TEM_nudge', 'vars_hycom':'water_temp', 'vars_schism':'temp'},
+            {'filename':'SAL_nu.nc', 'nudging_filename':'SAL_nudge', 'vars_hycom':'salinity', 'vars_schism':'salt'}
+        ]
+
     def __str__(self):
         return 'ocean'
 
-    def generate(self):
+    def generate_file(self, file):
+        """
+        Function for generating an ocean boundary condition file, as specified by the dictionary in 'file'. Called by generate()
+        """
+        # Figure out date range for which we want data, add 1-day buffer
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        end_date = self.simulation.time_end # + pd.Timedelta('1 day')
+        
+        # Get HYCOM node xyz
+        sx = np.array(self.ds['lon'][:]) % 360 # hycom lon
+        sy = np.array(self.ds['lat'][:]) # hycom lat
+        sz = np.array(self.ds['depth'][:]) # hycom depth
+        
+        print('Generating %s...' % file['filename'])
+        # Determine whether this is a boundary or nudging file
+        if '_nu' not in file['filename']:
+            # Boundary th.nc file
+            dti = DataSource._initialize_datetime_df(begin_date, end_date, "3H")
+            # Get SCHISM boundary node xyz
+            # 2D grid for wse
+            lxi0 = self.simulation.x[self.simulation.iobn[0]] % 360
+            lyi0 = self.simulation.y[self.simulation.iobn[0]]
+            # 3D grid for everything else
+            lxi = np.tile(lxi0,[self.simulation.nvrt,1]).T.ravel()
+            lyi = np.tile(lyi0,[self.simulation.nvrt,1]).T.ravel()
+            lzi = abs(self.simulation.compute_zcor()[self.simulation.iobn[0]].ravel())
+        else:
+            # Nudging nu.nc file
+            dti = DataSource._initialize_datetime_df(begin_date, end_date, "1D")
+            self.simulation.read_gr3(file['nudging_filename'])
+            bind = np.unique(self.simulation.mesh[
+                self.simulation.interp_node_to_elem(getattr(self.simulation,file['nudging_filename']))!=0,:])
+            bind = bind[bind>=0] # any node with nudging coeff > 0
+            # Get SCHISM nudging-zone node xyz
+            lxi0 = self.simulation.x[bind] % 360
+            lyi0 = self.simulation.y[bind]
+            lxi = np.tile(lxi0,[self.simulation.nvrt,1]).T.ravel()
+            lyi = np.tile(lyi0,[self.simulation.nvrt,1]).T.ravel()
+            lzi = abs(self.simulation.compute_zcor()[bind].ravel())
+        lzi[lzi>=sz.max()] = sz.max()-1e-6 # adjust model z-coord to not exceed hycom depth
+        
+        # Variables which go in that file
+        vars_h = file['vars_hycom']
+        vars_s = file['vars_schism']
+        if isinstance(vars_h,str):
+            vars_h = [vars_h]
+            vars_s = [vars_s]
+        # Initialize for storage
+        ts_interp = {'time':[]}
+        for v in vars_s:
+            ts_interp[v] = []
+        # Get the name of the time variable, which can vary
+        time_name = self.ds[vars_h[0]].dims[0]
+        # Get datetimes for that variable in UTC
+        hycom_times = pd.to_datetime(self.ds[time_name], utc=True)
+
+        # for each time
+        for target_time in dti.index:
+            try:
+                # Find the time index in the HYCOM data
+                tt = int(np.argwhere(abs(hycom_times - target_time) < pd.to_timedelta('1 min')))
+                ts_interp['time'].append(tt)
+
+                # for each variable in that filename
+                for sk,var_h in enumerate(vars_h):
+                    # Grab data for that time
+                    cv = np.array(self.ds[var_h][tt])
+                    if vars_s[sk]=='elev':
+                        # If 2D, ignore z
+                        bc_t = self.interp_between_grids(
+                            cv,sx,lxi0,sy,lyi0)
+                    else:
+                        # If 3D, include z
+                        bc_t = self.interp_between_grids(
+                            cv,sx,lxi,sy,lyi,sz,lzi)
+                        # Note that lzi variable is different for nu and th files
+                    # Save interpolated layer
+                    ts_interp[vars_s[sk]].append(bc_t)
+            except:
+                # Time must not be available in HYCOM results
+                print('Time %s not found in HYCOM files, will try interpolating' % target_time)
+                pass
+
+        # Convert all variables to arrays
+        for v in ts_interp.keys():
+            ts_interp[v]=np.array(ts_interp[v])
+
+        # Convert times to epoch
+        ts_interp['time'] = DataSource._to_float(
+            hycom_times[ts_interp['time']], dti.index[0])
+
+        # Interp in time if any data was missing
+        if len(ts_interp['time'])!=len(dti):
+            eval_time = DataSource._to_float(dti.index,dti.index[0])
+            for v in vars_s:
+                ts_interp[v] = scipy.interpolate.interp1d(
+                    ts_interp['time'], ts_interp[v], axis=0)(eval_time)
+            ts_interp['time'] = eval_time
+
+        for v in vars_s:
+            # Low-pass filter the data
+            ts_interp[v] = self._lpfilt(ts_interp[v],
+                (dti.index[1]-dti.index[0]).seconds/86400)
+            # Reshape the data
+            if (v!='elev') and ('_nu' not in file['filename']):
+                ts_interp[v]=ts_interp[v].reshape([
+                    len(dti),int(self.simulation.nobn),int(self.simulation.nvrt)])
+            elif '_nu' in file['filename']:
+                ts_interp[v]=ts_interp[v].reshape([
+                    len(dti),len(bind),int(self.simulation.nvrt)])
+
+        # Package dataset into appropriate shapes for NetCDF
+        if 'elev' in file['filename']:
+            time_series = ts_interp['elev'][...,None,None] + config.boundary_wse_offset
+        elif 'uv' in file['filename']:
+            time_series = np.c_[ts_interp['u'][...,None],ts_interp['v'][...,None]]
+        else:
+            time_series = ts_interp[vars_s[0]][...,None]
+
+        # Create NetCDF file according to conventions
+        if '_nu' not in file['filename']:
+            # Boundary th.nc file
+            xrds = xr.Dataset(
+                coords = {'time' : (['time'], ts_interp['time'])},
+                data_vars = {
+                    'time_step' : (['one'], np.array([10800.])),
+                    'time_series' : (['time','nOpenBndNodes',
+                                      'nLevels','nComponents'], time_series)
+                }
+            )
+            xrds['time_series'].attrs = {'variable': file['filename'].split('.')[0]}
+            xrds['time_step'].attrs = {'long_name': 'time step in seconds'}
+            xrds['time'].attrs = {
+                'standard_name': 'time',
+                'long_name': 'simulation time in seconds',
+                'units': 'seconds since {t}'.format(
+                    t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
+            }
+        else:
+            # Nudging nu.nc file
+            xrds = xr.Dataset(
+                coords = {'time' : (['time'], ts_interp['time']/86400.)},
+                data_vars = {
+                    'map_to_global_node' : (['node'], bind+1),
+                    'tracer_concentration' : (['time','node',
+                                               'nLevels','one'], time_series)
+                }
+            )
+            xrds['tracer_concentration'].attrs = {'variable': file['filename'].split('.')[0]}
+            xrds['map_to_global_node'].attrs = {'long_name': 'map array index to mesh node',
+                                                'units': 'index_start_1'}
+            # Add metadata
+            xrds['time'].attrs = {
+                'standard_name': 'time',
+                'long_name': 'simulation time in days',
+                'units': 'days since {t}'.format(
+                    t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
+            }
+
+        # Add metadata
+        xrds.attrs = {
+            'file_format' : 'NETCDF4',
+            'dimname' : list(xrds.dims),
+            'dims' : [xrds.dims[d] for d in xrds.dims],
+            'vars' : list(xrds.data_vars),
+            'title': 'SCHISM boundary condition file',
+            'intitution': 'Texas Water Development Board',
+            'source': 'HYCOM',
+            'creator_name': 'Kyle Wright',
+            'creator_email': 'Kyle.Wright at twdb.texas.gov',
+            'Conventions': 'Not CF Compliant',
+            'summary': 'boundary condition file for forcing TWDB SCHISM model',
+            'history': 'Data interpolated from HYCOM results to boundary nodes',
+            'references': 'https://schism-dev.github.io/schism/master/index.html',
+            'keywords': 'SCHISM, hydrodynamic model, coastal, estuary, Texas',
+            'license': 'Freely Distributed'
+        }
+
+        # Save to disk in relevant folder
+        xrds.to_netcdf(os.path.join(self.simulation._simdir,file['filename']))
+        return
+
+    def generate(self, filter_nan=False):
         """
         Function to generate BC {var}.th.nc files. Data interpolated
         to model boundary from HYCOM outputs.
@@ -307,11 +498,7 @@ class Ocean():
             Saves to disk the NetCDF files named "*.th.nc" in the format
             expected by SCHISM.
         """
-        # Variables for each file
-        filenames = ['elev2D.th.nc','TEM_3D.th.nc','SAL_3D.th.nc','uv3D.th.nc','TEM_nu.nc','SAL_nu.nc']
-        nudging_filenames = [None,None,None,None,'TEM_nudge','SAL_nudge']
-        vars_hycom = ['surf_el','water_temp','salinity',['water_u','water_v'],'water_temp','salinity'] # variable names in hycom
-        vars_schism = ['elev','temp','salt',['u','v'],'temp','salt'] # variable names in schism
+        from concurrent.futures import ThreadPoolExecutor
 
         hdir = os.path.join(self.simulation._parentdir,'data','HYCOM','*.nc')
         hycom_files = glob.glob(hdir)
@@ -325,183 +512,14 @@ class Ocean():
 
         # Load hycom files to get dimensions
         # TO-DO: This command won't work well at HYCOM version breaks, fix later with loop
-        ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=self._drop_excess_coords)
+        print('Loading HYCOM data...')
+        self.ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=self._drop_excess_coords)
         # Filter any bad data
-        ds = self.clip_hycom_extremes(ds)
+        self.ds = self.clip_hycom_extremes(self.ds)
 
-        # Get HYCOM node xyz
-        sx = np.array(ds['lon'][:]) % 360 # hycom lon
-        sy = np.array(ds['lat'][:]) # hycom lat
-        sz = np.array(ds['depth'][:]) # hycom depth
-
-        # for each filename
-        for fn,filename in enumerate(filenames):
-            # Determine whether this is a boundary or nudging file
-            if '_nu' not in filename:
-                # Boundary th.nc file
-                dti = DataSource._initialize_datetime_df(begin_date, end_date, "3H")
-                # Get SCHISM boundary node xyz
-                # 2D grid for wse
-                lxi0 = self.simulation.x[self.simulation.iobn[0]] % 360
-                lyi0 = self.simulation.y[self.simulation.iobn[0]]
-                # 3D grid for everything else
-                lxi = np.tile(lxi0,[self.simulation.nvrt,1]).T.ravel()
-                lyi = np.tile(lyi0,[self.simulation.nvrt,1]).T.ravel()
-                lzi = abs(self.simulation.compute_zcor()[self.simulation.iobn[0]].ravel())
-            else:
-                # Nudging nu.nc file
-                dti = DataSource._initialize_datetime_df(begin_date, end_date, "1D")
-                self.simulation.read_gr3(nudging_filenames[fn])
-                bind = np.unique(self.simulation.mesh[
-                    self.simulation.interp_node_to_elem(self.simulation.TEM_nudge)!=0,:])
-                bind = bind[bind>=0] # any node with nudging coeff > 0
-                # Get SCHISM nudging-zone node xyz
-                lxi0 = self.simulation.x[bind] % 360
-                lyi0 = self.simulation.y[bind]
-                lxi = np.tile(lxi0,[self.simulation.nvrt,1]).T.ravel()
-                lyi = np.tile(lyi0,[self.simulation.nvrt,1]).T.ravel()
-                lzi = abs(self.simulation.compute_zcor()[bind].ravel())
-            lzi[lzi>=sz.max()] = sz.max()-1e-6 # adjust model z-coord to not exceed hycom depth
-            
-            # Variables which go in that file
-            vars_h = vars_hycom[fn]
-            vars_s = vars_schism[fn]
-            if isinstance(vars_h,str):
-                vars_h = [vars_h]
-                vars_s = [vars_s]
-            # Initialize for storage
-            ts_interp = {'time':[]}
-            for v in vars_s:
-                ts_interp[v] = []
-            # Get the name of the time variable, which can vary
-            time_name = ds[vars_h[0]].dims[0]
-            # Get datetimes for that variable in UTC
-            hycom_times = pd.to_datetime(ds[time_name], utc=True)
-
-            # for each time
-            for target_time in dti.index:
-                try:
-                    # Find the time index in the HYCOM data
-                    tt = int(np.argwhere(abs(hycom_times - target_time) < pd.to_timedelta('1 min')))
-                    ts_interp['time'].append(tt)
-
-                    # for each variable in that filename
-                    for sk,var_h in enumerate(vars_h):
-                        # Grab data for that time
-                        cv = np.array(ds[var_h][tt])
-                        if vars_s[sk]=='elev':
-                            # If 2D, ignore z
-                            bc_t = self.interp_between_grids(
-                                cv,sx,lxi0,sy,lyi0,filter_nan=True)
-                        else:
-                            # If 3D, include z
-                            bc_t = self.interp_between_grids(
-                                cv,sx,lxi,sy,lyi,sz,lzi,True)
-                            # Note that lzi variable is different for nu and th files
-                        # Save interpolated layer
-                        ts_interp[vars_s[sk]].append(bc_t)
-                except:
-                    # Time must not be available in HYCOM results
-                    print('Time %s not found in HYCOM files, will try interpolating' % target_time)
-                    pass
-
-            # Convert all variables to arrays
-            for v in ts_interp.keys():
-                ts_interp[v]=np.array(ts_interp[v])
-
-            # Convert times to epoch
-            ts_interp['time'] = DataSource._to_float(
-                hycom_times[ts_interp['time']], dti.index[0])
-
-            # Interp in time if any data was missing
-            if len(ts_interp['time'])!=len(dti):
-                eval_time = DataSource._to_float(dti.index,dti.index[0])
-                for v in vars_s:
-                    ts_interp[v] = scipy.interpolate.interp1d(
-                        ts_interp['time'], ts_interp[v], axis=0)(eval_time)
-                ts_interp['time'] = eval_time
-
-            for v in vars_s:
-                # Low-pass filter the data
-                ts_interp[v] = self._lpfilt(ts_interp[v],
-                    (dti.index[1]-dti.index[0]).seconds/86400)
-                # Reshape the data
-                if (v!='elev') and ('_nu' not in filename):
-                    ts_interp[v]=ts_interp[v].reshape([
-                        len(dti),int(self.simulation.nobn),int(self.simulation.nvrt)])
-                elif '_nu' in filename:
-                    ts_interp[v]=ts_interp[v].reshape([
-                        len(dti),len(bind),int(self.simulation.nvrt)])
-
-            # Package dataset into appropriate shapes for NetCDF
-            if 'elev' in filename:
-                time_series = ts_interp['elev'][...,None,None] + config.boundary_wse_offset
-            elif 'uv' in filename:
-                time_series = np.c_[ts_interp['u'][...,None],ts_interp['v'][...,None]]
-            else:
-                time_series = ts_interp[vars_s[0]][...,None]
-
-            # Create NetCDF file according to conventions
-            if '_nu' not in filename:
-                # Boundary th.nc file
-                xrds = xr.Dataset(
-                    coords = {'time' : (['time'], ts_interp['time'])},
-                    data_vars = {
-                        'time_step' : (['one'], np.array([10800.])),
-                        'time_series' : (['time','nOpenBndNodes',
-                                          'nLevels','nComponents'], time_series)
-                    }
-                )
-                xrds['time_series'].attrs = {'variable': filename.split('.')[0]}
-                xrds['time_step'].attrs = {'long_name': 'time step in seconds'}
-                xrds['time'].attrs = {
-                    'standard_name': 'time',
-                    'long_name': 'simulation time in seconds',
-                    'units': 'seconds since {t}'.format(
-                        t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
-                }
-            else:
-                # Nudging nu.nc file
-                xrds = xr.Dataset(
-                    coords = {'time' : (['time'], ts_interp['time']/86400.)},
-                    data_vars = {
-                        'map_to_global_node' : (['node'], bind+1),
-                        'tracer_concentration' : (['time','node',
-                                                   'nLevels','one'], time_series)
-                    }
-                )
-                xrds['tracer_concentration'].attrs = {'variable': filename.split('.')[0]}
-                xrds['map_to_global_node'].attrs = {'long_name': 'map array index to mesh node',
-                                                    'units': 'index_start_1'}
-                # Add metadata
-                xrds['time'].attrs = {
-                    'standard_name': 'time',
-                    'long_name': 'simulation time in days',
-                    'units': 'days since {t}'.format(
-                        t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'))
-                }
-
-            # Add metadata
-            xrds.attrs = {
-                'file_format' : 'NETCDF4',
-                'dimname' : list(xrds.dims),
-                'dims' : [xrds.dims[d] for d in xrds.dims],
-                'vars' : list(xrds.data_vars),
-                'title': 'SCHISM boundary condition file',
-                'intitution': 'Texas Water Development Board',
-                'source': 'HYCOM',
-                'creator_name': 'Kyle Wright',
-                'creator_email': 'Kyle.Wright at twdb.texas.gov',
-                'Conventions': 'Not CF Compliant',
-                'summary': 'boundary condition file for forcing TWDB SCHISM model',
-                'history': 'Data interpolated from HYCOM results to boundary nodes',
-                'references': 'https://schism-dev.github.io/schism/master/index.html',
-                'keywords': 'SCHISM, hydrodynamic model, coastal, estuary, Texas',
-                'license': 'Freely Distributed'
-            }
-
-            # Save to disk in relevant folder
-            xrds.to_netcdf(os.path.join(self.simulation._simdir,filename))
+        # Use ThreadPoolExecutor to parallelize across variables
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            executor.map(self.generate_file, self.files)
         return
 
     @staticmethod
@@ -1494,6 +1512,8 @@ class Fluvial():
         IDs_ibwc = []
 
         for inflow in self.simulation.inflow_settings:
+            if inflow[key] is None:
+                continue
             for gage_ID in inflow[key]:
                 if '|' not in gage_ID:
                     if len(gage_ID)==7:
@@ -1545,7 +1565,7 @@ class Fluvial():
         df = pd.concat(dfs, axis=1)
         
         # First gap-filling:
-        df = df.interpolate(method='linear', limit=7).ffill(limit_area='outside').bfill(limit_area='outside') # newer pandas allows limit_area='outside' for ffill/bfill, add asap
+        df = df.interpolate(method='linear', limit=7).ffill(limit_area='outside').bfill(limit_area='outside')
         
         # Initialize a new container for the inflows matching the simulation window
         data = DataSource._initialize_datetime_df(
@@ -1553,6 +1573,12 @@ class Fluvial():
 
         # Loop through inflows
         for inflow in self.simulation.inflow_settings:
+
+            if inflow[keyterm[keyword]] is None:
+                # Inflow is based on analytic expression, call lambda function
+                data[inflow['name']] = [inflow[keyterm](day) for day in data.index]
+                continue
+
             data[inflow['name']] = np.nan # Initialize inflow column to NaN
             factor = inflow['ratio'] # only used for keyword=='flow'
 

@@ -297,8 +297,7 @@ class _NOAA(DataSource):
                     break
 
         if self.simulation.verbose:
-            print("Water levels successfully downloaded from NOAA! Here's an output snippet:")
-            print(waterlevels.head())
+            print("Water levels downloaded from NOAA stations %s" % IDs)
         if save:
             # Save to data folder
             basename = 'NOAA_wse_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
@@ -371,8 +370,7 @@ class _NOAA(DataSource):
             tidepred = tidepred.join(station_tidepred)
 
         if self.simulation.verbose:
-            print("Tide predictions successfully downloaded from NOAA! Here's an output snippet:")
-            print(tidepred.head())
+            print("Tide predictions downloaded from NOAA stations %s" % IDs)
         if save:
             # Save to data folder
             basename = 'NOAA_pred_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
@@ -446,8 +444,7 @@ class _NOAA(DataSource):
             winds = winds.join(station_winds)
 
         if self.simulation.verbose:
-            print("Winds successfully downloaded from NOAA! Here's an output snippet:")
-            print(winds.head())
+            print("Winds downloaded from NOAA station %s" % IDs)
         if save:
             # Save to data folder
             basename = 'NOAA_wind_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
@@ -570,8 +567,7 @@ class _NOAA(DataSource):
             currents /= 100
 
         if self.simulation.verbose:
-            print("Currents successfully downloaded from NOAA! Here's an output snippet:")
-            print(currents.head())
+            print("Currents downloaded from NOAA station %s" % ID)
         if save:
             # Save to data folder
             basename = 'NOAA_cur_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
@@ -645,8 +641,7 @@ class _NOAA(DataSource):
             temps = temps.join(station_temp.resample('D').mean())
 
         if self.simulation.verbose:
-            print("Temperature successfully downloaded from NOAA! Here's an output snippet:")
-            print(temps.head())
+            print("Temperature downloaded from NOAA stations %s" % IDs)
         if save:
             # Save to data folder
             basename = 'NOAA_temp_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
@@ -846,8 +841,7 @@ class _USGS(DataSource):
         if config.units == 'metric':
             flows *= 0.028316847 # Convert from cfs to m3/s
         if self.simulation.verbose:
-            print("Discharge successfully downloaded from USGS! Here's an output snippet:")
-            print(flows.head())
+            print("Discharge downloaded from USGS stations %s" % IDs)
         if save:
             # Save to data folder
             basename = 'USGS_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
@@ -927,8 +921,7 @@ class _USGS(DataSource):
         if config.units == 'metric':
             waterlevels *= 0.3048 # Convert from ft to m
         if self.simulation.verbose:
-            print("Water level successfully downloaded from USGS! Here's an output snippet:")
-            print(waterlevels.head())
+            print("Water level downloaded from USGS station %s" % IDs)
         if save:
             # Save to data folder
             basename = 'USGS_wse_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
@@ -1000,8 +993,7 @@ class _USGS(DataSource):
             temps = temps.join(tdata.resample('D').mean())
 
         if self.simulation.verbose:
-            print("Temperature successfully downloaded from USGS! Here's an output snippet:")
-            print(temps.head())
+            print("Temperature downloaded from USGS station %s" % IDs)
         if save:
             # Save to data folder
             basename = 'USGS_temp_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
@@ -1150,8 +1142,7 @@ class _IBWC(DataSource):
             flows = flows.join(gage_flow.tz_localize(None))
 
         if self.simulation.verbose:
-            print("Discharge successfully downloaded from IBWC! Here's an output snippet:")
-            print(flows.head())
+            print("Discharge downloaded from IBWC stations %s" % IDs)
         if save:
             # Save to data folder
             basename = 'IBWC_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
@@ -1259,7 +1250,7 @@ class _NAM(DataSource):
         os.remove(filename_raw)
 
         if self.simulation.verbose:
-            print("Winds successfully downloaded from NAM!")
+            print("Meteorology downloaded from NAM")
         # save is by default true, output is disabled
         return
 
@@ -1351,9 +1342,6 @@ class _GFS(DataSource):
                 self._get_forecast_met(0)
             except:
                 self._get_forecast_met(1)
-
-        if self.simulation.verbose:
-            print("Winds successfully downloaded from GFS!")
         # save is by default true, output is disabled
         return
 
@@ -1384,6 +1372,9 @@ class _GFS(DataSource):
             xrds = xrds.rename({v: k for k, v in self.var_names.items()})
             xrds.to_netcdf(filename_raw.replace('_r.nc','.nc'))
         os.remove(filename_raw)
+
+        if self.simulation.verbose:
+            print("Meteorology downloaded from GFS")
         return
 
     def _get_archive_met(self, **kwargs):
@@ -1410,7 +1401,7 @@ class _GFS(DataSource):
         [os.remove(f) for f in files] # Delete individual files
         
         if self.simulation.verbose:
-            print("Meteorology successfully downloaded from GFS!")
+            print("Meteorology downloaded from GFS")
         return
 
     def _get_var(self, variable, **kwargs):
@@ -1612,7 +1603,7 @@ class _GDAS(DataSource):
         [os.remove(f) for f in files] # Delete individual files
 
         if self.simulation.verbose:
-            print("Winds successfully downloaded from GDAS!")
+            print("Meteorology downloaded from GDAS")
         # save is by default true, output is disabled
         return
 
@@ -1700,7 +1691,7 @@ class _NARR(DataSource):
             executor.map(self._get_var, self.var_names)
 
         if self.simulation.verbose:
-            print("Winds successfully downloaded from NARR!")
+            print("Meteorology downloaded from NARR")
         # save is by default true, output is disabled
         return
 
@@ -1767,9 +1758,6 @@ class _NARR(DataSource):
                     continue
             else:
                 raise RuntimeError('NARR download failed after multiple attempts')
-
-        if self.simulation.verbose:
-            print("Winds successfully downloaded from NARR!")
         # save is by default true, output is disabled
         return
 
@@ -1885,7 +1873,7 @@ class _HYCOM(DataSource):
             executor.map(self._get_var, self.var_names)
 
         if self.simulation.verbose:
-            print("Oceanography successfully downloaded from HYCOM!")
+            print("Oceanography downloaded from HYCOM")
         # save is by default true, output is disabled
         return
 
@@ -2047,8 +2035,7 @@ class _NWM(DataSource):
                 nwm_forecast[ID].loc[nwm_forecast['forecast_hour'] == ts] = Q
 
         if self.simulation.verbose:
-            print("Streamflow forecasts successfully downloaded from NWM! Here's an output snippet:")
-            print(nwm_forecast.head())
+            print("Streamflow forecasts downloaded from NWM")
         if save:
             # Save to data folder
             basename = 'NWM_flow_%s_%s.csv' % (nwm_forecast.index[0].strftime('%Y%m%d'),
@@ -2229,8 +2216,7 @@ class _WDFT(DataSource):
                 continue
 
         if self.simulation.verbose:
-            print("Salinity successfully downloaded from WDFT! Here's an output snippet:")
-            print(salinity.head())
+            print("Salinity downloaded from WDFT for stations %s" % IDs)
         if save:
             # Save to data folder
             basename = 'WDFT_sal_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
