@@ -486,7 +486,7 @@ class Ocean():
         xrds.to_netcdf(os.path.join(self.simulation._simdir,file['filename']))
         return
 
-    def generate(self, filter_nan=False):
+    def generate(self, filter_nan=True):
         """
         Function to generate BC {var}.th.nc files. Data interpolated
         to model boundary from HYCOM outputs.
@@ -594,14 +594,14 @@ class Ocean():
         return date
 
     @staticmethod
-    def interp_between_grids(cv,sx,lxi,sy,lyi,sz=None,lzi=None,filter_nan=False):
+    def interp_between_grids(cv,sx,lxi,sy,lyi,sz=None,lzi=None,filter_nan=True):
         """
         Function for interpolating data from a source 3D grid (e.g. HYCOM) to a target
         grid (e.g. this SCHISM model), returning either a 2D or 1D layer depending on
         the shape of the specified target coordinates.
-        
+
         Used for hotstart, ocean boundary, and nudging inputs.
-        
+
         Inputs
             cv (2D or 3D array) : Actual values from the source dataset
             sx (1D array) : X coordinates of the source dataset
@@ -623,7 +623,7 @@ class Ocean():
             ignore_z = True
         else:
             ignore_z = False
-        
+
         # Find the nearest data to each node
         idx=((lxi[:,None]-sx[None,:])>=0).sum(axis=1)-1
         ratx=(lxi-sx[idx])/(sx[idx+1]-sx[idx])
@@ -632,7 +632,7 @@ class Ocean():
         if not ignore_z:
             idz=((lzi[:,None]-sz[None,:])>=0).sum(axis=1)-1
             ratz=(lzi-sz[idz])/(sz[idz+1]-sz[idz])
-        
+
         # Surround each target node with a (flattened) square/cube of source data
         if ignore_z:
             # 2D problem, create square
@@ -643,7 +643,7 @@ class Ocean():
                 [cv[idz,idy,idx],cv[idz,idy,idx+1],cv[idz,idy+1,idx],cv[idz,idy+1,idx+1],
                  cv[idz+1,idy,idx],cv[idz+1,idy,idx+1],cv[idz+1,idy+1,idx],cv[idz+1,idy+1,idx+1]]
             )
-        
+
         # Apply NaN and extrema filter if filter_nan is true
         if filter_nan:
             if ignore_z:
@@ -655,7 +655,7 @@ class Ocean():
                 fpn[np.isnan(v0[ii])] = True
                 v0[ii,fpn]=scipy.interpolate.griddata(
                     bxyz[~fpn,:],v0[ii,~fpn],bxyz[fpn,:],'nearest',rescale=~ignore_z)
-        
+
         # Compute the weighted sum of the surrounding data points
         v11=v0[0]*(1-ratx)+v0[1]*ratx
         v12=v0[2]*(1-ratx)+v0[3]*ratx
