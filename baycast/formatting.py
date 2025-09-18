@@ -125,6 +125,21 @@ class IO_GEOM():
                 pass
         return
 
+    def initialize_dir(self, clear_forcings=True):
+        """
+        Initialization function to begin the model run with a fresh data directory
+        """
+        self._refresh_param() # Generate a new parameter file
+        self._insert_param() # ...and add the settings information
+        
+        if clear_forcings:
+            self._clear_forcings() # Delete old forcings
+            self._clear_sflux() # Delete old sflux
+        
+        # Create new outputs folder
+        os.makedirs(os.path.join(self._simdir,'outputs'), exist_ok=True)
+        return
+
     def initialize_output_dir(self):
         """
         Creates output and validation folder corresponding to simulation dates.
@@ -139,21 +154,6 @@ class IO_GEOM():
         extra_files = glob.glob(os.path.join(self._outdir,'max*000*'))
         extra_files.extend(glob.glob(os.path.join(self._outdir,'nonfatal*')))
         [os.remove(f) for f in extra_files] # Delete individual files
-        return
-
-    def initialize_dir(self, clear_forcings=True):
-        """
-        Initialization function to begin the model run with a fresh data directory
-        """
-        self._refresh_param() # Generate a new parameter file
-        self._insert_param() # ...and add the settings information
-        
-        if clear_forcings:
-            self._clear_forcings() # Delete old forcings
-            self._clear_sflux() # Delete old sflux
-        
-        # Create new outputs folder
-        os.makedirs(os.path.join(self._simdir,'outputs'), exist_ok=True)
         return
 
     #------------------------------------------------------------------------------
@@ -1377,157 +1377,157 @@ class IO_GEOM():
         # Loop through each day (after the first day) and save new daily product
         days = DataSource._initialize_datetime_df(self.time_start, self.time_end, '1D').index[1:].tz_localize(None)
         for n, day in enumerate(days[:-1]):
-            try:
-                time_nday_start = day # Include midnight
-                time_nday_end = days[n+1] # Stop before following midnight
+            # try:
+            time_nday_start = day # Include midnight
+            time_nday_end = days[n+1] # Stop before following midnight
 
-                # Array indices of data belonging to that day
-                inday_idx = (uvel['time'].values >= time_nday_start) & (uvel['time'].values < time_nday_end)
+            # Array indices of data belonging to that day
+            inday_idx = (uvel['time'].values >= time_nday_start) & (uvel['time'].values < time_nday_end)
 
-                # For CF-compliance, need time as integers
-                time_asfloat = (DataSource._to_float(
-                    pd.to_datetime(uvel['time'].values[inday_idx]),
-                    time_nday_start)/3600).astype(int)
+            # For CF-compliance, need time as integers
+            time_asfloat = (DataSource._to_float(
+                pd.to_datetime(uvel['time'].values[inday_idx]),
+                time_nday_start)/3600).astype(int)
 
-                # Create dataset with full 3D arrays of salinity and temperature
-                xrds = xr.Dataset(
-                    coords={
-                        'lat' : (['node'], self.y.astype(np.float32)),
-                        'lon' : (['node'], self.x.astype(np.float32)),
-                        'sigma' : (['node','nvrt'], self.sigma.astype(np.float32)),
-                        'time' : (['time'], time_asfloat)
-                    },
-                    data_vars = {
-                        'u' : (['time','node','nvrt'], uvel['horizontalVelX'][inday_idx,:,:].values),
-                        'v' : (['time','node','nvrt'], vvel['horizontalVelY'][inday_idx,:,:].values),
-                        'w' : (['time','node','nvrt'], wvel['verticalVelocity'][inday_idx,:,:].values),
-                        'wse' : (['time','node'], wse['elevation'][inday_idx,:].values),
-                        'bathy' : (['node'], self.bathy.astype(np.float32)),
-                        'mesh' : (['four','elem'], self.mesh.T+1)
-                    }
-                )
+            # Create dataset with full 3D arrays of salinity and temperature
+            xrds = xr.Dataset(
+                coords={
+                    'lat' : (['node'], self.y.astype(np.float32)),
+                    'lon' : (['node'], self.x.astype(np.float32)),
+                    'sigma' : (['node','nvrt'], self.sigma.astype(np.float32)),
+                    'time' : (['time'], time_asfloat)
+                },
+                data_vars = {
+                    'u' : (['time','node','nvrt'], uvel['horizontalVelX'][inday_idx,:,:].values),
+                    'v' : (['time','node','nvrt'], vvel['horizontalVelY'][inday_idx,:,:].values),
+                    'w' : (['time','node','nvrt'], wvel['verticalVelocity'][inday_idx,:,:].values),
+                    'wse' : (['time','node'], wse['elevation'][inday_idx,:].values),
+                    'bathy' : (['node'], self.bathy.astype(np.float32)),
+                    'mesh' : (['four','elem'], self.mesh.T+1)
+                }
+            )
 
-                # To make the file CF-compliant, add a bunch of metadata for each variable
-                xrds['time'].attrs = {
-                    'standard_name': 'time',
-                    'long_name': 'time',
-                    'units': 'hours since {t}'.format(t=time_nday_start.strftime('%Y-%m-%dT%H:%M:%SZ')),
-                    'coverage_content_type': 'coordinate',
-                    'calendar': 'standard',
-                    'axis': 'T'
-                }
-                xrds['lat'].attrs = {
-                    'standard_name': 'latitude',
-                    'long_name': 'nodal latitude in degrees north',
-                    'units': 'degrees_north',
-                    'coverage_content_type': 'coordinate',
-                    'axis': 'Y'
-                }
-                xrds['lon'].attrs = {
-                    'standard_name': 'longitude',
-                    'long_name': 'nodal longitude in degrees east',
-                    'units': 'degrees_east',
-                    'coverage_content_type': 'coordinate',
-                    'axis': 'X'
-                }
-                xrds['sigma'].attrs = {
-                    'standard_name': 'ocean_sigma_coordinate',
-                    'long_name': 'stretched vertical coordinate',
-                    'units': '1',
-                    'positive': 'up',
-                    'coverage_content_type': 'coordinate',
-                    'axis': 'Z'
-                }
-                xrds['mesh'].attrs = {
-                    'long_name': 'nodes surrounding triangular element',
-                    'units': 'index_start_1',
-                    'note' : 'triangular elements use -1 filler value'
-                }
-                xrds['u'].attrs = {
-                    'standard_name': 'eastward_sea_water_velocity',
-                    'long_name': 'eastward water velocity',
-                    'units': 'm/s',
-                    'coverage_content_type': 'modelResult',
-                    'coordinates': 'time lat lon sigma',
-                    'type' : 'data',
-                    'location' : 'node'
-                }
-                xrds['v'].attrs = {
-                    'standard_name': 'northward_sea_water_velocity',
-                    'long_name': 'northward water velocity',
-                    'units': 'm/s',
-                    'coverage_content_type': 'modelResult',
-                    'coordinates': 'time lat lon sigma',
-                    'type' : 'data',
-                    'location' : 'node'
-                }
-                xrds['w'].attrs = {
-                    'standard_name': 'upward_sea_water_velocity',
-                    'long_name': 'vertical upward water velocity',
-                    'units': 'm/s',
-                    'positive': 'up',
-                    'coverage_content_type': 'modelResult',
-                    'coordinates': 'time lat lon sigma',
-                    'type' : 'data',
-                    'location' : 'node'
-                }
-                xrds['wse'].attrs = {
-                    'standard_name': 'sea_surface_height_above_mean_sea_level',
-                    'long_name': 'water surface elevation',
-                    'units': 'meters',
-                    'positive': 'up',
-                    'coverage_content_type': 'modelResult',
-                    'coordinates': 'time lat lon',
-                    'type' : 'data',
-                    'location' : 'node'
-                }
-                xrds['bathy'].attrs = {
-                    'standard_name': 'sea_floor_height_above_mean_sea_level',
-                    'long_name': 'bed elevation',
-                    'units': 'meters',
-                    'positive': 'up',
-                    'coverage_content_type': 'modelResult',
-                    'coordinates': 'lat lon',
-                    'type' : 'data',
-                    'location' : 'node'
-                }
+            # To make the file CF-compliant, add a bunch of metadata for each variable
+            xrds['time'].attrs = {
+                'standard_name': 'time',
+                'long_name': 'time',
+                'units': 'hours since {t}'.format(t=time_nday_start.strftime('%Y-%m-%dT%H:%M:%SZ')),
+                'coverage_content_type': 'coordinate',
+                'calendar': 'standard',
+                'axis': 'T'
+            }
+            xrds['lat'].attrs = {
+                'standard_name': 'latitude',
+                'long_name': 'nodal latitude in degrees north',
+                'units': 'degrees_north',
+                'coverage_content_type': 'coordinate',
+                'axis': 'Y'
+            }
+            xrds['lon'].attrs = {
+                'standard_name': 'longitude',
+                'long_name': 'nodal longitude in degrees east',
+                'units': 'degrees_east',
+                'coverage_content_type': 'coordinate',
+                'axis': 'X'
+            }
+            xrds['sigma'].attrs = {
+                'standard_name': 'ocean_sigma_coordinate',
+                'long_name': 'stretched vertical coordinate',
+                'units': '1',
+                'positive': 'up',
+                'coverage_content_type': 'coordinate',
+                'axis': 'Z'
+            }
+            xrds['mesh'].attrs = {
+                'long_name': 'nodes surrounding triangular element',
+                'units': 'index_start_1',
+                'note' : 'triangular elements use -1 filler value'
+            }
+            xrds['u'].attrs = {
+                'standard_name': 'eastward_sea_water_velocity',
+                'long_name': 'eastward water velocity',
+                'units': 'm/s',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon sigma',
+                'type' : 'data',
+                'location' : 'node'
+            }
+            xrds['v'].attrs = {
+                'standard_name': 'northward_sea_water_velocity',
+                'long_name': 'northward water velocity',
+                'units': 'm/s',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon sigma',
+                'type' : 'data',
+                'location' : 'node'
+            }
+            xrds['w'].attrs = {
+                'standard_name': 'upward_sea_water_velocity',
+                'long_name': 'vertical upward water velocity',
+                'units': 'm/s',
+                'positive': 'up',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon sigma',
+                'type' : 'data',
+                'location' : 'node'
+            }
+            xrds['wse'].attrs = {
+                'standard_name': 'sea_surface_height_above_mean_sea_level',
+                'long_name': 'water surface elevation',
+                'units': 'meters',
+                'positive': 'up',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'time lat lon',
+                'type' : 'data',
+                'location' : 'node'
+            }
+            xrds['bathy'].attrs = {
+                'standard_name': 'sea_floor_height_above_mean_sea_level',
+                'long_name': 'bed elevation',
+                'units': 'meters',
+                'positive': 'up',
+                'coverage_content_type': 'modelResult',
+                'coordinates': 'lat lon',
+                'type' : 'data',
+                'location' : 'node'
+            }
 
-                # Add global attributes
-                xrds.attrs = {
-                    'title': 'TEXAS BAYCAST Hydrodynamic 3D Product',
-                    'intitution': 'Texas Water Development Board',
-                    'source': 'SCHISM',
-                    'creator_name': 'Kyle Wright',
-                    'creator_email': 'Kyle.Wright at twdb.texas.gov',
-                    'file_type': 'FEM',
-                    'Conventions': 'CF-1.10, ACDD-1.3',
-                    'grid_type': 'Mixed Triangular/Quad',
-                    'horizontal_datum': 'WGS84',
-                    'vertical_datum': config.datum,
-                    'model_version': config.model_version,
-                    'summary': 'Water velocities and elevation',
-                    'history': "On %s, data was reformatted from " % self.time_now.strftime('%Y-%m-%d') +
-                               "native SCHISM output files using the 'baycast' code package.",
-                    'comment': "Simulation was run on %s to simulate the time range from %s to %s." \
-                               % (self.time_now.strftime('%Y-%m-%d'), self.time_start, self.time_end),
-                    'references': 'www.twdb.texas.gov/surfacewater/bays/oil_spill/index.asp, '+
-                                  'www.twdb.texas.gov/surfacewater/bays/models/index.asp',
-                    'keywords': 'Texas, SCHISM, BAYCAST, hydrodynamic model, coastal, estuary, currents',
-                    'license': 'Freely Distributed',
-                    'simulation_time_start': self.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'),
-                    'simulation_time_end': self.time_end.strftime('%Y-%m-%dT%H:%M:%SZ')
-                }
+            # Add global attributes
+            xrds.attrs = {
+                'title': 'TEXAS BAYCAST Hydrodynamic 3D Product',
+                'intitution': 'Texas Water Development Board',
+                'source': 'SCHISM',
+                'creator_name': 'Kyle Wright',
+                'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                'file_type': 'FEM',
+                'Conventions': 'CF-1.10, ACDD-1.3',
+                'grid_type': 'Mixed Triangular/Quad',
+                'horizontal_datum': 'WGS84',
+                'vertical_datum': config.datum,
+                'model_version': config.model_version,
+                'summary': 'Water velocities and elevation',
+                'history': "On %s, data was reformatted from " % self.time_now.strftime('%Y-%m-%d') +
+                           "native SCHISM output files using the 'baycast' code package.",
+                'comment': "Simulation was run on %s to simulate the time range from %s to %s." \
+                           % (self.time_now.strftime('%Y-%m-%d'), self.time_start, self.time_end),
+                'references': 'www.twdb.texas.gov/surfacewater/bays/oil_spill/index.asp, '+
+                              'www.twdb.texas.gov/surfacewater/bays/models/index.asp',
+                'keywords': 'Texas, SCHISM, BAYCAST, hydrodynamic model, coastal, estuary, currents',
+                'license': 'Freely Distributed',
+                'simulation_time_start': self.time_start.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                'simulation_time_end': self.time_end.strftime('%Y-%m-%dT%H:%M:%SZ')
+            }
 
-                # Define product name with date
-                filename = 'hydro_3D_%s.nc' % time_nday_start.strftime('%Y%m%d')
-                filename = os.path.join(folder,filename)
+            # Define product name with date
+            filename = 'hydro_3D_%s.nc' % time_nday_start.strftime('%Y%m%d')
+            filename = os.path.join(folder,filename)
 
-                # Add zlib compression for storage savings
-                comp = dict(zlib=True, complevel=5)
-                encoding = {var: comp for var in xrds.data_vars}
-                xrds.to_netcdf(filename, encoding=encoding) # Save
-            except:
-                pass
+            # Add zlib compression for storage savings
+            comp = dict(zlib=True, complevel=5)
+            encoding = {var: comp for var in xrds.data_vars}
+            xrds.to_netcdf(filename, encoding=encoding) # Save
+            # except:
+                # pass
         return
 
     def write_chem_3D(self, folder):
@@ -1700,6 +1700,21 @@ class IO_GEOM():
                 xrds.to_netcdf(filename, encoding=encoding) # Save
             except:
                 pass
+        return
+
+    def write_recent(self):
+        """
+        Generates 'recent' files for surface and depth products for oil spill
+        """
+        products = ['surf','depth']
+        basepath = os.path.join(self._parentdir,'outputs','Best_Collection','hydro_2D_{prod}*0*.nc')
+
+        for prod in products:
+            # Grab 10 most recent output files (i.e. 10 days)
+            path = basepath.format(prod=prod)
+            files = sorted(glob.glob(path))[-10:]
+            xrds = xr.open_mfdataset(files, data_vars='minimal') # Combine
+            xrds.to_netcdf(path.replace('*0*','_recent')) # Save
         return
 
     def load_outputs(self, folder=None):

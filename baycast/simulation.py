@@ -216,12 +216,15 @@ class Simulation(IO_GEOM, Visualization, Validation):
         """
         if self.verbose:
             print('Running BAYCAST')
+        orig_dir = os.getcwd()
+        os.chdir(self._simdir)
         # Run the model
-        command = "ibrun %s/pschism_LS6_Intel_EVAP_VL.cad100e5 8" % self._simdir
+        command = "mpirun -np 50 pschism_Ferrari_EVAP_VL.cad100e5 8"
         output = subprocess.check_output(command, text=True)
         if self.verbose:
             print(output)
             print('Simulation complete!')
+        os.chdir(orig_dir)
         return
 
     def postprocess(self, delete_old=True):
@@ -240,6 +243,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         # Merge hotstart files
         try:
             self.hotstart.merge_hotstart_files(self._outdir, delete_old)
+            self.hotstart_merge_successful = True
         except:
             print('Failed to merge hotstart outputs')
         
