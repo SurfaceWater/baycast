@@ -8,6 +8,7 @@ sys.path.append(os.path.dirname(os.path.realpath(__file__)))
 import baycast
 import shutil
 import xarray as xr
+import glob
 
 #------------------------------------------------------------------------------
 # Initialize simulation object
