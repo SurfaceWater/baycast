@@ -87,3 +87,8 @@ for product in products:
     folder = os.path.join(sim._outdir, product)
     os.makedirs(folder, exist_ok=True)
     sim.animate_outputs(product, folder, interval=1, engine='pillow', delete_files=True)
+
+image_files = glob.glob(os.path.join(sim._outdir,'*','*.gif'))
+dst = os.path.join(sim._parentdir,'outputs','images')
+for src in image_files:
+    shutil.copy2(src, dst)
