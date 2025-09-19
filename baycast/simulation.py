@@ -220,7 +220,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         os.chdir(self._simdir)
         # Run the model
         command = "mpirun -np 50 pschism_Ferrari_EVAP_VL.cad100e5 8"
-        output = subprocess.check_output(command, text=True)
+        output = subprocess.check_output(command, text=True, shell=True)
         if self.verbose:
             print(output)
             print('Simulation complete!')
