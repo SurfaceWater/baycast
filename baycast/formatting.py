@@ -1717,14 +1717,43 @@ class IO_GEOM():
             xrds.to_netcdf(path.replace('*0*','_recent')) # Save
         return
 
-    def load_outputs(self, folder=None):
+    @staticmethod
+    def _output_file_date(filename):
+        """Function returns the date of a BAYCAST output file product"""
+        filename = os.path.basename(filename)
+        datestr = filename.split('_')[-1].split('.')[0]
+        date = pd.to_datetime(datestr, format='%Y%m%d', utc=True)
+        return date
+
+    def load_outputs(self, folder=None, product='_3D_', date_start=None, date_end=None):
         """
-        Function stores a memory-efficient attribute named "outputs" for
-        accessing the model outputs in the specified folder.
+        Function reads model outputs into an 'outputs' attribute using
+        xarray/dask. The full dataset is not necessarily read into working memory.
+        
+        **Inputs**
+            folder (str) : Path to output files, presumably the same as self._outdir.
+            product (str) : Speficially loads output products containing product
+                keyword in the filename. By default merges all 3D products.
+            date_start (str or datetime) : If given, only reads files dated after
+                specified date.
+            date_end (str or datetime) : If given, only reads files dated before
+                specified date.
+        **Outputs**
+            Saves xarray multi-file dataset into self.outputs attribute.
         """
         if folder is None:
             folder = self._outdir
-        outfiles = glob.glob(os.path.join(folder,'*_3D_*.nc'))
+        outfiles = glob.glob(os.path.join(folder,'*.nc'))
+        outfiles = [f for f in outfiles if product in os.path.basename(f)]
+
+        # Filter by requested dates
+        if date_start is not None:
+            date_start = pd.to_datetime(date_start, utc=True)
+            outfiles = [f for f in outfiles if self._output_file_date(f)>=date_start]
+        if date_end is not None:
+            date_end = pd.to_datetime(date_end, utc=True)
+            outfiles = [f for f in outfiles if self._output_file_date(f)<=date_end]
+
         self.outputs = xr.open_mfdataset(outfiles, data_vars='minimal')
         return
 

@@ -536,21 +536,21 @@ class Ocean():
         """
         Screen extreme values in hycom files. Specifically enforces a valid
         range for temperature [0,40], salinity [0,40], wse [-2,2], and
-        velocities [-10,10]. Preserves NaNs to interpolate out later.
+        velocities [-15,15]. Preserves NaNs to interpolate out later.
 
         Inputs
             ds (xarray.DataSet) : Merged HYCOM simulation data
         Outputs
             ds (xarray.DataSet) : The same dataset, but values outside valid
-                range have been clipped.
+                range have been removed.
         """
         # Define valid min/max for each variable
         variable_bounds = {
             'water_temp' : [0,40],
             'salinity' : [0,40],
             'surf_el' : [-2,2],
-            'water_u' : [-10,10],
-            'water_v' : [-10,10]
+            'water_u' : [-15,15],
+            'water_v' : [-15,15]
         }
         
         # xarray.where() returns the array unchanged where condition is true, and elsewhere sets to specified value
@@ -561,12 +561,10 @@ class Ocean():
                 nan_mask = ds[variable].where(ds[variable].isnull(), 0)
                 # Enforce minimum bound
                 ds[variable] = ds[variable].where(
-                    ds[variable] > variable_bounds[variable][0],
-                    variable_bounds[variable][0])
+                    ds[variable] > variable_bounds[variable][0], np.nan)
                 # Enforce maximum bound
                 ds[variable] = ds[variable].where(
-                    ds[variable] < variable_bounds[variable][1],
-                    variable_bounds[variable][1])
+                    ds[variable] < variable_bounds[variable][1], np.nan)
                 # Reset NaNs
                 ds[variable] = xr.where(nan_mask, np.nan, ds[variable])
             except:
