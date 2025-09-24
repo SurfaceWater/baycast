@@ -1721,12 +1721,12 @@ class _NARR(DataSource):
         else:
             end_date = self.simulation.time_end + pd.Timedelta('1 day')
 
-        # Requests need to be less than ~8 months to succeed, and from the same year
-        if (end_date-begin_date < pd.Timedelta('200 days')) and (end_date.year==begin_date.year):
+        # Requests need to be less than ~4 months, and from the same year
+        if (end_date-begin_date < pd.Timedelta('100 days')) and (end_date.year==begin_date.year):
             date_requests = [(begin_date.strftime('%Y-%m-%dT%H:%M:%SZ'),
                               end_date.strftime('%Y-%m-%dT%H:%M:%SZ'))]
         else:
-            # If we can't get it all in one, break up into 6-month segments
+            # If we can't get it all in one, break up into 3-month segments
             # Generate list of dates every quarter
             dti = pd.date_range(
                 start=pd.to_datetime('%s-01-01 00:00:00' % begin_date.year),
@@ -1735,8 +1735,8 @@ class _NARR(DataSource):
             )
             # Remove any outside the window
             dti = dti[(dti>=begin_date) & (dti<=end_date)]
-            # Reduce from 3-months to 6-months, and add one day to align with start of quarters
-            dti = [begin_date] + [d+pd.to_timedelta('1 day') for d in dti if d.month in (6,12)] + [end_date]
+            # Add one day to align with start of quarters
+            dti = [begin_date] + [d+pd.to_timedelta('1 day') for d in dti] + [end_date]
             dti = [d.strftime('%Y-%m-%dT%H:%M:%SZ') for d in dti] # Format strings
             # Make into a list of (begin,end) tuples
             date_requests = [(dti[n-1], dti[n]) for n in range(1,len(dti))]
