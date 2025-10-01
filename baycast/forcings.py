@@ -502,6 +502,7 @@ class Ocean():
 
         hdir = os.path.join(self.simulation._parentdir,'data','HYCOM','*.nc')
         hycom_files = glob.glob(hdir)
+        hycom_files = [h for h in hycom_files if '_r' not in h]
 
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_start - pd.Timedelta('1 day')
@@ -1744,6 +1745,7 @@ class Hotstart():
 
         hdir = os.path.join(self.simulation._parentdir,'data','HYCOM','*.nc')
         hycom_files = glob.glob(hdir)
+        hycom_files = [h for h in hycom_files if '_r' not in h]
 
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_start - pd.Timedelta('1 day')
