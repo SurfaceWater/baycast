@@ -328,57 +328,11 @@ class Validation():
                 #-------------------------------
                 # Generate comparison plot
                 #-------------------------------
-                fig, ax = plt.subplots(2,1, figsize=(15,9), dpi=200, sharex=True)
-                fig.subplots_adjust(hspace=0)
-
-                # Plot x-direction
-                ax[0].plot(cur.index, cur[ID+'_u_avg'], 'k-',
-                           label='Observed Mean') # Observed
-                ax[0].fill_between(cur.index, cur[ID+'_u_min'], cur[ID+'_u_max'],
-                                   color='silver', label='Observed Min/Max')
-                ax[0].plot(dt, model_cur[ID+'_u_avg'], 'r',
-                           label='Modeled', alpha=0.9) # Modeled
-
-                # Plot y-direction
-                ax[1].plot(cur.index, cur[ID+'_v_avg'], 'k-',
-                           label='Observations') # Observed
-                ax[1].fill_between(cur.index, cur[ID+'_v_min'], cur[ID+'_v_max'],
-                                   color='silver')
-                ax[1].plot(dt, model_cur[ID+'_v_avg'], 'r',
-                           label='Modeled', alpha=0.9) # Modeled
-
-                # Add some details/formatting
-                ax[0].set_title('NOAA Currents Station %s' % (ID))
-                if crop_to_overlap:
-                    # Crop figure to region with overlapping data/model
-                    ax[0].set_xlim([cur.first_valid_index(),
-                                    cur.last_valid_index()])
-                else:
-                    # Show full model simulation window
-                    ax[0].set_xlim([self.time_start, self.time_end])
-
-                # Set some intuitive limits on the y axes
-                ymax = max([cur[ID+'_u_avg'].max(), cur[ID+'_v_avg'].max(),
-                            np.max(model_cur[ID+'_v_avg']),
-                            np.max(model_cur[ID+'_u_avg'])])+0.2
-                ymin = min([cur[ID+'_u_avg'].min(), cur[ID+'_v_avg'].min(),
-                            np.min(model_cur[ID+'_v_avg']), 
-                            np.min(model_cur[ID+'_u_avg'])])-0.2
-
-                ax[0].set_ylim([ymin, ymax])
-                ax[1].set_ylim([ymin, ymax])
-
-                ax[0].legend(loc='upper left')
-                ax[0].set_ylabel('Water Velocity, X-Direction [m/s]')
-                ax[1].set_ylabel('Water Velocity, Y-Direction [m/s]')
-
-                # Optionally save to disk or display plot
-                outfile = os.path.join(self._validation_dir, 'cur_NOAA_%s_%s.jpeg' % (
-                    ID, self.time_now.strftime('%Y%m%d')))
-                if save:
-                    plt.savefig(outfile, bbox_inches='tight')
-                if not display:
-                    plt.close(fig)
+                self.plot_validation_2D(
+                    cur.index, cur[ID+'_u_avg'], cur[ID+'_v_avg'], cur[ID+'_u_max'], cur[ID+'_v_max'],
+                    cur[ID+'_u_min'], cur[ID+'_v_min'], dt, model_cur[ID+'_u_avg'], model_cur[ID+'_v_avg'],
+                    'NOAA', ID, 'cur', display, save, crop_to_overlap
+                )
                 successful_IDs.append(ID)
                 
             except Exception as er:
