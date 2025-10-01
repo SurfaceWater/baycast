@@ -451,9 +451,6 @@ class Visualization():
         else:
             # Show full model simulation window
             ax[0].set_xlim([self.time_start, self.time_end])
-        else:
-            # Show full model simulation window
-            plt.xlim([self.time_start, self.time_end])
         # Set some intuitive limits on the y axes
         ymax = max([obs_x.max(), obs_y.max(), np.max(mod_x), np.max(mod_y)])+0.2
         ymin = min([obs_x.min(), obs_y.min(), np.min(mod_x), np.min(mod_y)])-0.2
