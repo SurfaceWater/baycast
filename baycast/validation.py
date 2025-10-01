@@ -97,28 +97,10 @@ class Validation():
                 #-------------------------------
                 # Generate comparison plot
                 #-------------------------------
-                fig = plt.figure(figsize=(15,5), dpi=200)
-                plt.plot(wse.index, wse[ID], 'k') # Observed
-                plt.plot(model_wse.index, model_wse[ID], 'r', alpha=0.9) # Modeled
-                # Add some details/formatting
-                plt.title('NOAA Station %s' % ID)
-                if crop_to_overlap:
-                    # Crop figure to region with overlapping data/model
-                    plt.xlim([wse[ID].first_valid_index(),
-                              wse[ID].last_valid_index()])
-                else:
-                    # Show full model simulation window
-                    plt.xlim([self.time_start, self.time_end])
-                plt.legend(['Observations','Modeled'], loc='upper left')
-                plt.ylabel('Water Level [m %s]' % config.validation_datum)
-
-                # Optionally save to disk or display plot
-                outfile = os.path.join(self._validation_dir, 'wse_NOAA_%s_%s.jpeg' % (
-                    ID, self.time_now.strftime('%Y%m%d')))
-                if save:
-                    plt.savefig(outfile, bbox_inches='tight')
-                if not display:
-                    plt.close(fig)
+                self.plot_validation_1D(
+                    wse.index, wse[ID], model_wse.index, model_wse[ID], 'NOAA', ID, 'wse',
+                    'Water Level [m %s]' % config.validation_datum, display, save, crop_to_overlap
+                )
                 successful_IDs.append(ID)
                 
             except Exception as e:
@@ -227,32 +209,13 @@ class Validation():
                 #-------------------------------
                 # Generate comparison plot
                 #-------------------------------
-                fig = plt.figure(figsize=(15,5), dpi=200)
                 for n, code in enumerate(codes):
                     if codes[n] == best:
-                        # Observed (under some miscellaneous parameter code)
-                        plt.plot(wse.index, wse[code] + self.stats.df.loc[codes[n],'bias'],
-                                 'k', label='Observations')
-                plt.plot(dt, self.outputs['wse'][:,idx], 'r', label='Modeled', alpha=0.9)
-                # Add some details/formatting
-                plt.title('USGS Gage %s' % (best))
-                if crop_to_overlap:
-                    # Crop figure to region with overlapping data/model
-                    plt.xlim([wse[code].first_valid_index(),
-                              wse[code].last_valid_index()])
-                else:
-                    # Show full model simulation window
-                    plt.xlim([self.time_start, self.time_end])
-                plt.legend(loc='upper left')
-                plt.ylabel('Water Level [m, relative]')
-
-                # Optionally save to disk or display plot
-                outfile = os.path.join(self._validation_dir, 'wse_USGS_%s_%s.jpeg' % (
-                    ID, self.time_now.strftime('%Y%m%d')))
-                if save:
-                    plt.savefig(outfile, bbox_inches='tight')
-                if not display:
-                    plt.close(fig)
+                        self.plot_validation_1D(
+                            wse.index, wse[code] + self.stats.df.loc[codes[n],'bias'],
+                            dt, self.outputs['wse'][:,idx], 'USGS', best, 'wse',
+                            'Water Level [m, relative]', display, save, crop_to_overlap
+                        )
                 successful_IDs.append(ID)
                 
             except Exception as e:
@@ -501,28 +464,10 @@ class Validation():
                 #-------------------------------
                 # Generate comparison plot
                 #-------------------------------
-                fig = plt.figure(figsize=(15,5), dpi=200)
-                plt.plot(sal.index, sal[ID], 'k') # Observed
-                plt.plot(dt, model_sal[ID], 'r', alpha=0.9) # Modeled
-                # Add some details/formatting
-                plt.title('WDFT Station %s' % ID)
-                if crop_to_overlap:
-                    # Crop figure to region with overlapping data/model
-                    plt.xlim([sal[ID].first_valid_index(),
-                              sal[ID].last_valid_index()])
-                else:
-                    # Show full model simulation window
-                    plt.xlim([self.time_start, self.time_end])
-                plt.legend(['Observations','Modeled'], loc='upper left')
-                plt.ylabel('Salinity [ppt]')
-
-                # Optionally save to disk or display plot
-                outfile = os.path.join(self._validation_dir, 'sal_WDFT_%s_%s.jpeg' % (
-                    ID, self.time_now.strftime('%Y%m%d')))
-                if save:
-                    plt.savefig(outfile, bbox_inches='tight')
-                if not display:
-                    plt.close(fig)
+                self.plot_validation_1D(
+                    sal.index, sal[ID], model_sal.index, model_sal[ID], 'WDFT', ID,
+                    'sal', 'Salinity [ppt]', display, save, crop_to_overlap
+                )
                 successful_IDs.append(ID)
                 
             except Exception as e:
@@ -574,12 +519,12 @@ class Stats():
 
     @staticmethod
     def prepare_1D_timeseries(ID,
-                           observed_data,
-                           modeled_data,
-                           upper=None,
-                           lower=None,
-                           var=None,
-                           ignore_nan=True):
+                              observed_data,
+                              modeled_data,
+                              upper=None,
+                              lower=None,
+                              var=None,
+                              ignore_nan=True):
         """
         Function will sample/interpolate modeled values to exactly match the time
         indices of the observational data, and return one pandas DataFrame
@@ -612,7 +557,7 @@ class Stats():
                 model outputs when computing validation metrics.
         **Outputs**
             pandas.DataFrame containing time-matched observations and model
-                outputs with no NaNs or empty fields, exactly matcing required
+                outputs with no NaNs or empty fields, exactly matching required
                 inputs for other stats functions.
         """
         # Get rid of empty rows in observation dataframe and filter by date

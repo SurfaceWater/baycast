@@ -394,6 +394,39 @@ class Visualization():
             [os.remove(f) for f in image_filenames]
         return
 
+    def plot_validation_1D(self, obs_x, obs_y, mod_x, mod_y,
+                           source=None, ID=None, variable=None, ylabel=None, 
+                           display=False, save=True, crop_to_overlap=False):
+        """
+        Function for generating standard validation plots comparing observed and modeled data
+        """
+        fig = plt.figure(figsize=(15,5), dpi=200)
+        # Observed (under some miscellaneous parameter code)
+        plt.plot(obs_x, obs_y, 'k', label='Observations')
+        plt.plot(mod_x, mod_y, 'r', label='Modeled', alpha=0.9)
+        if crop_to_overlap:
+            # Crop figure to region with overlapping data/model
+            plt.xlim([obs_y.first_valid_index(),
+                      obs_y.last_valid_index()])
+        else:
+            # Show full model simulation window
+            plt.xlim([self.time_start, self.time_end])
+        plt.legend(loc='upper left')
+        try:
+            # Add some details/formatting
+            plt.title('%s ID %s' % (source, ID))
+            plt.ylabel(ylabel)
+        except:
+            pass
+        # Optionally save to disk or display plot
+        outfile = os.path.join(self._validation_dir, '%s_%s_%s_%s.jpeg' % (
+            variable, source, ID, self.time_now.strftime('%Y%m%d')))
+        if save:
+            plt.savefig(outfile, bbox_inches='tight')
+        if not display:
+            plt.close(fig)
+        return
+
     def _plot_station(self, ax, x=None, y=None, lat=None, lon=None,
                       text=None, color='r', marker='o'):
         """
