@@ -1,6 +1,7 @@
 numpy<2
 matplotlib
 xarray
+netcdf4
 pandas
 scipy
 noaa_coops==0.3.2
@@ -11,3 +12,6 @@ cmocean
 colorcet
 pillow
 imageio
+requests
+h5netcdf
+aiohttp
