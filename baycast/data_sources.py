@@ -839,7 +839,7 @@ class _USGS(DataSource):
             flows = flows.join(gage_flow.tz_localize(None))
 
         if config.units == 'metric':
-            flows *= 0.028316847 # Convert from cfs to m3/s
+            flows *= 0.028316847 # Convert from cfs to m3/s 
         if self.simulation.verbose:
             print("Discharge downloaded from USGS stations %s" % IDs)
         if save:
@@ -847,7 +847,7 @@ class _USGS(DataSource):
             basename = 'USGS_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
             filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
-            if overwrite is True or not os.path.exists(filename):
+            if overwrite is True or not os.path.exists(filename)  :
                 flows.to_csv(filename, index_label='datetime')
             else:
                 flows = self._append_existing_df(filename, flows)
@@ -1395,7 +1395,7 @@ class _GFS(DataSource):
 
         # Merge individual variable files
         files = glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','GFS_*_*_*.nc'))
-        with xr.open_mfdataset(files, data_vars='minimal', decode_cf=False) as xrds:
+        with xr.open_mfdataset(files, data_vars='minimal', decode_cf=False, compat='override') as xrds:
             filename_merged = files[0].replace(files[0].split('_')[-3],'met')
             xrds.to_netcdf(filename_merged)
         [os.remove(f) for f in files] # Delete individual files
@@ -1905,8 +1905,23 @@ class _HYCOM(DataSource):
             url = self._url_constructor(var, day)
             for i in range(config.download_attempts):
                 try:
+                    # Attempt download
                     urllib.request.urlretrieve(url, filename_var)
-                    break
+                    
+                    # Fix time-axis name to be consistent across downloads
+                    with xr.open_dataset(filename_var) as xrds:
+                        time_name = xrds[self.var_names[var]].dims[0]
+                        # if time_name != self.time_names[var]:
+                        xrds = xrds.rename_dims({time_name : self.time_names[var]}
+                                  ).rename_vars({time_name : self.time_names[var]})
+                        xrds.to_netcdf(filename_var.replace('_r.nc','.nc'))
+                    os.remove(filename_var)
+                    
+                    # Check whether conversion worked
+                    if self._file_conversion_check(filename_var):
+                        break
+                    else:
+                        raise FileNotFoundError('File conversion failed, trying again')
                 except:
                     print('HYCOM download failed for variable %s on date %s' % (var, day))
                     print('Trying again in two minutes')
@@ -1914,14 +1929,6 @@ class _HYCOM(DataSource):
                     continue
             else:
                 raise RuntimeError('HYCOM download failed for variable %s on day %s after multiple attempts' % (var, day.strftime('%Y-%m-%d')))
-            # Fix time-axis name to be consistent across downloads
-            with xr.open_dataset(filename_var) as xrds:
-                time_name = xrds[self.var_names[var]].dims[0]
-                # if time_name != self.time_names[var]:
-                xrds = xrds.rename_dims({time_name : self.time_names[var]}
-                          ).rename_vars({time_name : self.time_names[var]})
-                xrds.to_netcdf(filename_var.replace('_r.nc','.nc'))
-            os.remove(filename_var)
         return
 
     def _url_constructor(self, variable, date):
@@ -1972,6 +1979,12 @@ class _HYCOM(DataSource):
                 print('No server available for the requested date')
             return None
 
+    def _file_conversion_check(self, filename_var):
+        if not os.path.exists(filename_var) and os.path.getsize(filename_var.replace('_r.nc','.nc')) > 10:
+            return True
+        else:
+            return False
+
 #---------------------------------------------
 # National Water Model Forecasts
 #---------------------------------------------
@@ -1987,97 +2000,139 @@ class _NWM(DataSource):
         for attr, value in kwargs.items():
             setattr(self,attr,value)
         
-        self.server = 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/nwm/prod/nwm.'
+        self.server = r'https://nomads.ncep.noaa.gov/pub/data/nccf/com/nwm/prod/nwm.{yyyymmdd}/medium_range_blend/nwm.t{init}z.medium_range_blend.channel_rt.f{frc_hr}.conus.nc'
         
         # Initialize DataSource
         super().__init__(simulation)
 
     def _get_streamflow(self,
                         IDs,
-                        forecast_init_time='00',
-                        forecast_member='1',
                         save=True,
                         output=False,
                         overwrite=False,
                         **kwargs):
         """
-        For a list of stream IDs, download NWM streamflow forecasts for a given
-        Simulation object.
+        For a list of NWM stream IDs, download daily discharge corresponding
+        to date range for a given Simulation object.
+
+        **Inputs**
+            IDs (list of str) : List of NWM stream IDs for
+                which to download data.
+            save (bool) : Whether to save the downloaded inflow data in
+                .csv format to the relevant data folder. Default True
+            output (bool) : Whether to return the inflow data after the
+                function call. Default False.
+            overwrite (bool) : If save is True, this flag will determines
+                whether we overwrite any data already saved on disk.
+        **Outputs**
+            flows (pandas.Dataframe) : Daily discharge forecasts.
+                Only returned if output flag is True.
         """
-        # First forecast file will be 3 hours after midnight today
-        forecast_start = self.simulation.time_now.normalize()
-        first_forecast_file = forecast_start + pd.Timedelta("3 hr")
-        # Create dataframe with datetime index
-        nwm_forecast = self._initialize_datetime_df(first_forecast_file, self.simulation.time_end, freq="3H")
-        # Let's build out the dataframe in which data will be stored
-        timesteps = []
-        for i in range(len(nwm_forecast.index)):
-            timesteps.append("%03d" % ((i+1)*3)) # Hour index for 3-hourly timesteps
-        nwm_forecast['forecast_hour'] = timesteps
-        # Add columns for each stream ID
-        for ID in IDs:
-            nwm_forecast[ID] = 0
+        # Figure out date range for which we want data
+        begin_date = self.simulation.time_now.normalize().tz_localize(None) - pd.Timedelta('1 day')
+        end_date = min(self.simulation.time_end.normalize()+pd.Timedelta('1 day'),
+                       self.simulation.time_now.normalize()+pd.Timedelta('10 days')).tz_localize(None)
 
-        # Loop through every third forecast hour, download file, grab relevant data
-        for ts in timesteps:
-            # Get the appropriate NWM URL for this forecast hour
-            myURL = self._url_constructor(forecast_start.strftime('%Y%m%d'),
-                                          forecast_init_time, forecast_member, ts)
+        flows_hrly = self._initialize_datetime_df(begin_date, end_date, "1H").tz_localize(None)
+        flows_hrly[IDs] = np.nan # initialize columns as stream IDs
 
-            # Attempt to download that file to disk
-            filename = self._download_forecast(myURL)
+        for datetime in flows_hrly.index:
+            url = self._url_constructor(datetime) # generate url for timeslice
+            try:
+                # Request data through xarray
+                ds = xr.open_dataset(url, engine='h5netcdf')
+            except:
+                print('NWM forecast download failed for datetime %s' % datetime.strftime('%Y%m%d-%H'))
+                continue
+            flows_hrly.loc[datetime] = ds.sel(feature_id=IDs).streamflow.values # Save into dataframe
 
-            # Open that dataset
-            data = xr.open_dataset(filename, engine='netcdf4')
-            # Loop through streams, save Q at this time to column for appropriate stream
-            for ID in IDs:
-                Q = float(data.sel(feature_id=int(ID)).streamflow.values)
-                nwm_forecast[ID].loc[nwm_forecast['forecast_hour'] == ts] = Q
+        # Compute daily avergae flow
+        flows_daily = self._initialize_datetime_df(begin_date, end_date, "1D").tz_localize(None)
+        flows_daily[IDs] = flows_hrly.groupby(flows_hrly.index.date).mean() # units = m3/s
 
         if self.simulation.verbose:
-            print("Streamflow forecasts downloaded from NWM")
+            print("Discharge forecasts successfully downloaded from National Water Model")
         if save:
             # Save to data folder
-            basename = 'NWM_flow_%s_%s.csv' % (nwm_forecast.index[0].strftime('%Y%m%d'),
-                                               nwm_forecast.index[-1].strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','NWM',basename)
+            basename = 'NWM_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
+                                               end_date.strftime('%Y%m%d'))
+            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
             if overwrite is True or not os.path.exists(filename):
-                nwm_forecast.to_csv(filename, index_label='datetime')
+                flows_daily.to_csv(filename, index_label='datetime')
             else:
-                nwm_forecast = self._append_existing_df(filename, nwm_forecast)
+                flows_daily = self._append_existing_df(filename, flows_daily)
         if output:
-            return nwm_forecast
+            return flows_daily
         else:
             return
 
-    def _url_constructor(self,
-                         forecast_start,
-                         forecast_init_time='00',
-                         forecast_member='1',
-                         timestep='001'):
+    def _url_constructor(self, datetime):
         """
-        Generates the URL filename for the appropriate 10-day medium-range NWM forecast
-        Note: If you append "#mode=bytes" to end of URL, file should in theory be
-        accessible to xarray directly. I've had mixed results with this.
+        Construct an appropriate NOMADS URL for NWM file matching the desired datetime
+        
+        **Inputs**
+            datetime (pandas datetime) : Pandas datetime object matching the requested time
+        **Outputs**
+            An appropriate download URL for NOMADS NWM data
         """
-        url = "%s%s/medium_range_mem%s/nwm.t%sz.medium_range.channel_rt_%s.f%s.conus.nc" % (
-            server, forecast_start, forecast_member, forecast_init_time, forecast_member, timestep)
+        datetime = datetime.tz_localize('utc') # enforce timezone
+
+        # basedate on nomads is either yesterday or today
+        if datetime < self.simulation.time_now.normalize():
+            basedate = self.simulation.time_now.normalize() - pd.Timedelta('1 day')
+        else:
+            basedate = self.simulation.time_now.normalize()
+
+        # figure out most recent initialization for everything after present time
+        init,_ = divmod(self.simulation.time_now.hour, 6)
+        init_recent = self.simulation.time_now.normalize() + pd.to_timedelta((init-1)*6,'H')
+
+        # determine best available initialization/forecast hour
+        if datetime < init_recent:
+            init,frc_hr = divmod(datetime.hour, 6)
+            init = int(init*6)
+            frc_hr = int(frc_hr)
+        else:
+            init = int(init_recent.hour)
+            frc_hr = int((datetime-init_recent)/pd.Timedelta(hours=1))
+        if frc_hr==0: # forecasts start at hour 1, use prev 006 forecast for hour 0
+            if init==0:
+                basedate -= pd.Timedelta('1 day') # fix date if this crosses midnight
+            init = (init-6)%24
+            frc_hr += 6
+
+        # generate url
+        url = self.server.format(
+            yyyymmdd=basedate.strftime('%Y%m%d'),
+            init=str(init).zfill(2),
+            frc_hr=str(frc_hr).zfill(3)
+        )
         return fr"{url}"
 
-    def _download_forecast(self, url):
-        """This function downloads the given forecast file from NOMADS using its url."""
-        # Relevant folder for raw data files:
-        folder = os.path.join(self.simulation._datadir,'NWM')
-        os.makedirs(folder, exist_ok=True)
-        # Convert URL to filename
-        filename = os.path.join(folder,os.path.basename(url))
-        # Remove pre-existing files from previous download
-        if os.path.exists(filename):
-            os.remove(filename)
-        # Download NetCDF file from NOMADS
-        r = requests.get(url, allow_redirects=True)
-        open(filename, 'wb').write(r.content)
-        return filename
+    def get_comid_from_gage(self, ID, verbose=config.verbose):
+        """
+        Function requests the National Water Model stream COMID co-located
+        with the specified USGS gage. Useful for defining NWM inflow settings.
+
+        **Inputs**
+            ID (str) : USGS gage ID
+            verbose (bool) : Whether to print out the COMID information
+        **Outputs**
+            Returns the COMID associated with that gage. 
+        """
+        nldi = r'https://api.water.usgs.gov/nldi/linked-data/nwissite/USGS-{gage}?f=json'
+        response = requests.get(nldi.format(gage=ID))
+        data = response.json()
+        try:
+            comid = data['features'][0]['properties']['comid']
+            name = data['features'][0]['properties']['name']
+            if verbose:
+                print('Gage: %s, NWM: %s, %s' % (ID, comid, name))
+        except:
+            if verbose:
+                print('Could not determine COMID for gage %s' % ID)
+            pass
+        return str(comid)
 
 #---------------------------------------------
 # TWDB Stations
