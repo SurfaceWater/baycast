@@ -814,3 +814,42 @@ class Visualization():
                 # Skip stations that fail for any reason
                 continue
         return
+
+    def generate_interactive_mesh(self):
+        """
+        Generate an interactive html map of the model mesh with folium.
+        Used to create the 'Mesh Viewer' page on the model website.
+        
+        NOTE: Requires installation of 'folium' package, which is not
+        included in requirements.txt
+        """
+        import folium
+
+        cmap = plt.get_cmap('cmo.deep')
+        m = folium.Map(location=(28.7, -93.4), zoom_start=7, tiles='Esri.WorldTopoMap')
+
+        # Plot model boundaries
+        for n, bound in enumerate(self.ilbn):
+            if n==0:
+                bound = np.array(bound.tolist() + self.iobn[0].tolist())
+            coord = np.array([self.y[bound], self.x[bound]]).T.tolist()
+            folium.Polygon(coord, smooth_factor=0, color='black', weight=1.5, opacity=0.9).add_to(m)
+
+        # Generate a colored polygon for every element in the mesh
+        for n, ele in enumerate(self.mesh):
+            if self.i34[n]==3:
+                px = [self.x[ele[0]], self.x[ele[1]], self.x[ele[2]]]
+                py = [self.y[ele[0]], self.y[ele[1]], self.y[ele[2]]]
+            else:
+                px = [self.x[ele[0]], self.x[ele[1]], self.x[ele[2]], self.x[ele[3]]]
+                py = [self.y[ele[0]], self.y[ele[1]], self.y[ele[2]], self.y[ele[3]]]
+
+            bath = np.log(-1*np.mean([self.bathy[ele[0]], self.bathy[ele[1]], self.bathy[ele[2]]]))/np.log(-1*np.min(self.bathy))
+            c = matplotlib.colors.to_hex(cmap(bath))
+
+            coord = np.array([py, px]).T.tolist()
+            folium.Polygon(coord, smooth_factor=0, color='black', weight=0.5, opacity=0.2, fill_color=c, fill_opacity=1).add_to(m)
+
+        # Save to disk
+        m.save("mesh_log.html")
+        return
