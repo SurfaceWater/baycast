@@ -394,6 +394,85 @@ class Visualization():
             [os.remove(f) for f in image_filenames]
         return
 
+    def plot_validation_1D(self, obs_t, obs_y, mod_t, mod_y,
+                           source=None, ID=None, variable=None, ylabel=None, 
+                           display=False, save=True, crop_to_overlap=False):
+        """
+        Function for generating standard validation plots comparing observed and modeled data
+        """
+        fig = plt.figure(figsize=(15,5), dpi=200)
+        # Observed (under some miscellaneous parameter code)
+        plt.plot(obs_t, obs_y, 'k', label='Observations')
+        plt.plot(mod_t, mod_y, 'r', label='Modeled', alpha=0.9)
+        if crop_to_overlap:
+            # Crop figure to region with overlapping data/model
+            plt.xlim([obs_y.first_valid_index(),
+                      obs_y.last_valid_index()])
+        else:
+            # Show full model simulation window
+            plt.xlim([self.time_start, self.time_end])
+        plt.legend(loc='upper left')
+        try:
+            # Add some details/formatting
+            plt.title('%s ID %s' % (source, ID))
+            plt.ylabel(ylabel)
+        except:
+            pass
+        # Optionally save to disk or display plot
+        if save:
+            outfile = os.path.join(self._validation_dir, '%s_%s_%s_%s.jpeg' % (
+                variable, source, ID, self.time_now.strftime('%Y%m%d')))
+            plt.savefig(outfile, bbox_inches='tight')
+        if not display:
+            plt.close(fig)
+        return
+
+    def plot_validation_2D(self, obs_t, obs_x, obs_y, upper_x, upper_y,
+                           lower_x, lower_y, mod_t, mod_x, mod_y,
+                           source='NOAA', ID=None, variable='cur',
+                           display=False, save=True, crop_to_overlap=False):
+        """
+        Function for generating standard validation plots comparing observed and modeled data
+        """
+        fig, ax = plt.subplots(2,1, figsize=(15,9), dpi=200, sharex=True)
+        fig.subplots_adjust(hspace=0)
+        # Plot x-direction
+        ax[0].plot(obs_t, obs_x, 'k-', label='Observed Mean') # Observed
+        ax[0].fill_between(obs_t, lower_x, upper_x, color='silver', label='Observed Min/Max')
+        ax[0].plot(mod_t, mod_x, 'r', label='Modeled', alpha=0.9) # Modeled
+        # Plot y-direction
+        ax[1].plot(obs_t, obs_y, 'k-', label='Observations') # Observed
+        ax[1].fill_between(obs_t, lower_y, upper_y, color='silver')
+        ax[1].plot(mod_t, mod_y, 'r', label='Modeled', alpha=0.9) # Modeled
+        if crop_to_overlap:
+            # Crop figure to region with overlapping data/model
+            ax[0].set_xlim([obs_y.first_valid_index(),
+                            obs_y.last_valid_index()])
+        else:
+            # Show full model simulation window
+            ax[0].set_xlim([self.time_start, self.time_end])
+        # Set some intuitive limits on the y axes
+        ymax = max([obs_x.max(), obs_y.max(), np.max(mod_x), np.max(mod_y)])+0.2
+        ymin = min([obs_x.min(), obs_y.min(), np.min(mod_x), np.min(mod_y)])-0.2
+        ax[0].set_ylim([ymin, ymax])
+        ax[1].set_ylim([ymin, ymax])
+        # Add some details/formatting
+        ax[0].legend(loc='upper left')
+        ax[0].set_ylabel('Water Velocity, X-Direction [m/s]')
+        ax[1].set_ylabel('Water Velocity, Y-Direction [m/s]')
+        try:
+            ax[0].set_title('%s ID %s' % (source, ID))
+        except:
+            pass
+        # Optionally save to disk or display plot
+        if save:
+            outfile = os.path.join(self._validation_dir, '%s_%s_%s_%s.jpeg' % (
+                variable, source, ID, self.time_now.strftime('%Y%m%d')))
+            plt.savefig(outfile, bbox_inches='tight')
+        if not display:
+            plt.close(fig)
+        return
+
     def _plot_station(self, ax, x=None, y=None, lat=None, lon=None,
                       text=None, color='r', marker='o'):
         """
@@ -734,4 +813,43 @@ class Visualization():
             except:
                 # Skip stations that fail for any reason
                 continue
+        return
+
+    def generate_interactive_mesh(self):
+        """
+        Generate an interactive html map of the model mesh with folium.
+        Used to create the 'Mesh Viewer' page on the model website.
+        
+        NOTE: Requires installation of 'folium' package, which is not
+        included in requirements.txt
+        """
+        import folium
+
+        cmap = plt.get_cmap('cmo.deep')
+        m = folium.Map(location=(28.7, -93.4), zoom_start=7, tiles='Esri.WorldTopoMap')
+
+        # Plot model boundaries
+        for n, bound in enumerate(self.ilbn):
+            if n==0:
+                bound = np.array(bound.tolist() + self.iobn[0].tolist())
+            coord = np.array([self.y[bound], self.x[bound]]).T.tolist()
+            folium.Polygon(coord, smooth_factor=0, color='black', weight=1.5, opacity=0.9).add_to(m)
+
+        # Generate a colored polygon for every element in the mesh
+        for n, ele in enumerate(self.mesh):
+            if self.i34[n]==3:
+                px = [self.x[ele[0]], self.x[ele[1]], self.x[ele[2]]]
+                py = [self.y[ele[0]], self.y[ele[1]], self.y[ele[2]]]
+            else:
+                px = [self.x[ele[0]], self.x[ele[1]], self.x[ele[2]], self.x[ele[3]]]
+                py = [self.y[ele[0]], self.y[ele[1]], self.y[ele[2]], self.y[ele[3]]]
+
+            bath = np.log(-1*np.mean([self.bathy[ele[0]], self.bathy[ele[1]], self.bathy[ele[2]]]))/np.log(-1*np.min(self.bathy))
+            c = matplotlib.colors.to_hex(cmap(bath))
+
+            coord = np.array([py, px]).T.tolist()
+            folium.Polygon(coord, smooth_factor=0, color='black', weight=0.5, opacity=0.2, fill_color=c, fill_opacity=1).add_to(m)
+
+        # Save to disk
+        m.save("mesh_log.html")
         return

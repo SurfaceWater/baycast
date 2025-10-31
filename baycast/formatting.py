@@ -526,7 +526,7 @@ class IO_GEOM():
 
         # Build interpolation function
         triang = matplotlib.tri.Triangulation(self.x, self.y, self.trimesh)
-        tri_interp = matplotlib.tri.LinearTriInterpolator(self.triang, data)
+        tri_interp = matplotlib.tri.LinearTriInterpolator(triang, data)
         
         # Process coordinate information
         try:
