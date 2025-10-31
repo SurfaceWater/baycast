@@ -839,7 +839,7 @@ class _USGS(DataSource):
             flows = flows.join(gage_flow.tz_localize(None))
 
         if config.units == 'metric':
-            flows *= 0.028316847 # Convert from cfs to m3/s 
+            flows *= 0.028316847 # Convert from cfs to m3/s
         if self.simulation.verbose:
             print("Discharge downloaded from USGS stations %s" % IDs)
         if save:
@@ -847,7 +847,7 @@ class _USGS(DataSource):
             basename = 'USGS_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
             filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
-            if overwrite is True or not os.path.exists(filename)  :
+            if overwrite is True or not os.path.exists(filename):
                 flows.to_csv(filename, index_label='datetime')
             else:
                 flows = self._append_existing_df(filename, flows)
@@ -1980,6 +1980,7 @@ class _HYCOM(DataSource):
             return None
 
     def _file_conversion_check(self, filename_var):
+        """Checks to make sure that HYCOM file was correctly converted from {date}_r.nc to {date}.nc"""
         if not os.path.exists(filename_var) and os.path.getsize(filename_var.replace('_r.nc','.nc')) > 10:
             return True
         else:
