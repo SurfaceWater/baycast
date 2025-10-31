@@ -1539,6 +1539,24 @@ class Fluvial():
         IDs_ibwc = [i[1:] for i in IDs_ibwc] # Get rid of starting I in each ID
         return IDs_noaa, IDs_usgs, IDs_ibwc
 
+    def sort_NWM_IDs(self):
+        """
+        Sort through all inflows to find the National Water Model COMIDs at which we
+        need to download discharge forecasts.
+        
+        **Outputs**
+            List of COMIDs
+        """
+        IDs_nwm = []
+        for inflow in self.simulation.inflow_settings:
+            if inflow['nwm_IDs'] is None:
+                continue
+            for gage_ID in inflow['nwm_IDs']:
+                IDs_nwm.extend([gage_ID])
+        IDs_nwm = sorted(list(set(IDs_nwm)))
+        IDs_nwm = [int(i) for i in IDs_nwm]
+        return IDs_nwm
+
     def build_hindcast(self, keyword='flow'):
         """
         Sorts through the downloaded data for streamflow/temperature and creates a timeseries
