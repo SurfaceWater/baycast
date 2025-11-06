@@ -25,6 +25,17 @@ sim.initialize_dir(True)
 #------------------------------------------------------------------------------
 sim.get_forcings()
 
+#_,u,i = sim.fluvial.sort_gage_IDs('gage_IDs')
+#baycast.USGS.get_dataset('streamflow', sim, IDs=u)
+#baycast.IBWC.get_dataset('streamflow', sim, IDs=i)
+#n,u,_ = sim.fluvial.sort_gage_IDs('temp_IDs')
+#baycast.NOAA.get_dataset('temperature', sim, IDs=n)
+#baycast.USGS.get_dataset('temperature', sim, IDs=u)
+
+#baycast.GFS.get_dataset('meteorology', sim)
+
+#baycast.HYCOM.get_dataset('ocean', sim)
+
 #------------------------------------------------------------------------------
 # Prepare model
 #------------------------------------------------------------------------------
@@ -44,22 +55,32 @@ sim.postprocess()
 output_files = glob.glob(os.path.join(sim._outdir,'*_*D_*0*.nc'))
 dst = os.path.join(sim._parentdir,'outputs','Best_Collection')
 for src in output_files:
-    shutil.copy2(src, dst)
+    shutil.move(src, dst)
 
 # Move hotstart files to collection folder
 if sim.hotstart_merge_successful:
     hotstart_files = glob.glob(os.path.join(sim._outdir,'hotstart_*.nc'))
     dst = os.path.join(sim._parentdir,'outputs','Hotstart_Collection')
     for src in hotstart_files:
-        shutil.copy2(src, dst)
+        shutil.move(src, dst)
 
-sim.write_recent()
+try:
+    sim.write_recent()
+except:
+    print('Failed to write recent')
+    pass
 
 #------------------------------------------------------------------------------
 # Validate model
 #------------------------------------------------------------------------------
 sim.load_outputs()
-sim.validate()
+#sim.validate()
+validation_path = os.path.join(sim._validation_dir, 'statistics_%s.csv' % (
+    sim.time_now.strftime('%Y%m%d')))
+sim.stats = baycast.validation.Stats(validation_path)
+sim.validate_wse_NOAA()
+sim.validate_wse_USGS()
+sim.validate_currents_NOAA()
 
 #------------------------------------------------------------------------------
 # Send status email
@@ -70,11 +91,11 @@ try:
     yag = yagmail.SMTP("txblend.output@gmail.com", oauth2_file="OAuth2.json")
     # Create message body
     contents = ["Simulation status: COMPLETE",""]
-    contents.extend("Best performance: %s" % round(sim.stats.df['peak_xcov'].max(),2))
+    contents.extend(["Best performance: %s" % round(sim.stats.df['R2'].max(),2)])
     yag.send(to=["Kyle.Wright@twdb.texas.gov"],
              subject="TEXAS BAYCAST | %s" % sim.time_now.strftime('%Y-%m-%d'),
              contents='\n'.join(contents),
-             attachments=['output.txt'])
+             attachments=['log.txt'])
 except Exception as e:
     print(e)
     print("Email attempt unsuccessful")
