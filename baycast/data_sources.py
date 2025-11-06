@@ -1880,7 +1880,7 @@ class _HYCOM(DataSource):
     def _get_var(self, var, **kwargs):
         """
         Helper function to request datasets in parallel across multiple threads
-        
+
         **Inputs**  
             var (str) : The variable to be requested (iterable of self.var_names)
         **Outputs**
@@ -1889,13 +1889,13 @@ class _HYCOM(DataSource):
         """
         basename_raw = 'HYCOM_{var}_{date}_r.nc'
         filename_raw = os.path.join(self.simulation._parentdir,'data','HYCOM',basename_raw)
-        
+
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_start - pd.Timedelta('1 day')
         end_date = self.simulation.time_end # + pd.Timedelta('1 day')
-        
+
         days = self._initialize_datetime_df(begin_date, end_date, freq="1D")
-        
+
         for day in days.index:
             # Filename for new file
             filename_var = filename_raw.format(var=var, date=day.strftime('%Y%m%d'))
@@ -1907,20 +1907,21 @@ class _HYCOM(DataSource):
                 try:
                     # Attempt download
                     urllib.request.urlretrieve(url, filename_var)
-                    
+
                     # Fix time-axis name to be consistent across downloads
                     with xr.open_dataset(filename_var) as xrds:
                         time_name = xrds[self.var_names[var]].dims[0]
-                        # if time_name != self.time_names[var]:
                         xrds = xrds.rename_dims({time_name : self.time_names[var]}
                                   ).rename_vars({time_name : self.time_names[var]})
                         xrds.to_netcdf(filename_var.replace('_r.nc','.nc'))
-                    os.remove(filename_var)
-                    
+
                     # Check whether conversion worked
                     if self._file_conversion_check(filename_var):
+                        os.remove(filename_var) # Remove raw file
                         break
                     else:
+                        os.remove(filename_var)
+                        os.remove(filename_var.replace('_r.nc','.nc'))
                         raise FileNotFoundError('File conversion failed, trying again')
                 except:
                     print('HYCOM download failed for variable %s on date %s' % (var, day))
@@ -1928,7 +1929,13 @@ class _HYCOM(DataSource):
                     time.sleep(120)
                     continue
             else:
-                raise RuntimeError('HYCOM download failed for variable %s on day %s after multiple attempts' % (var, day.strftime('%Y-%m-%d')))
+                print('HYCOM download failed for variable %s on day %s after multiple attempts' % (var, day.strftime('%Y-%m-%d')))
+                try:
+                    # If it completely failed, delete any bad files and see if we can interpolate
+                    os.remove(filename_var)
+                    os.remove(filename_var.replace('_r.nc','.nc'))
+                except:
+                    pass
         return
 
     def _url_constructor(self, variable, date):
