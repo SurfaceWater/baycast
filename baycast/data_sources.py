@@ -1988,7 +1988,7 @@ class _HYCOM(DataSource):
 
     def _file_conversion_check(self, filename_var):
         """Checks to make sure that HYCOM file was correctly converted from {date}_r.nc to {date}.nc"""
-        if not os.path.exists(filename_var) and os.path.getsize(filename_var.replace('_r.nc','.nc')) > 10:
+        if os.path.getsize(filename_var.replace('_r.nc','.nc')) > 10:
             return True
         else:
             return False
