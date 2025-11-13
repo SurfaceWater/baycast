@@ -2038,10 +2038,13 @@ class _NWM(DataSource):
         """
         # Figure out date range for which we want data
         begin_date = self.simulation.time_now.normalize().tz_localize(None) - pd.Timedelta('1 day')
-        end_date = min(self.simulation.time_end.normalize()+pd.Timedelta('1 day'),
-                       self.simulation.time_now.normalize()+pd.Timedelta('10 days')).tz_localize(None)
+        end_date = min(
+            self.simulation.time_end.normalize()+pd.Timedelta('1 day'),
+            self.simulation.time_now.normalize()+pd.Timedelta('10 days')
+        ).tz_localize(None)
 
-        flows_hrly = self._initialize_datetime_df(begin_date, end_date, "1H").tz_localize(None)
+        flows_hrly = self._initialize_datetime_df(
+            begin_date, end_date, "1H").tz_localize(None)
         flows_hrly[IDs] = np.nan # initialize columns as stream IDs
 
         for datetime in flows_hrly.index:
@@ -2055,7 +2058,8 @@ class _NWM(DataSource):
             flows_hrly.loc[datetime] = ds.sel(feature_id=IDs).streamflow.values # Save into dataframe
 
         # Compute daily avergae flow
-        flows_daily = self._initialize_datetime_df(begin_date, end_date, "1D").tz_localize(None)
+        flows_daily = self._initialize_datetime_df(
+            begin_date, end_date, "1D").tz_localize(None)
         flows_daily[IDs] = flows_hrly.groupby(flows_hrly.index.date).mean() # units = m3/s
 
         if self.simulation.verbose:
@@ -2064,7 +2068,7 @@ class _NWM(DataSource):
             # Save to data folder
             basename = 'NWM_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._parentdir,'data','NWM',basename)
             if overwrite is True or not os.path.exists(filename):
                 flows_daily.to_csv(filename, index_label='datetime')
             else:
