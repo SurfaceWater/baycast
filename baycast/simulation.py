@@ -12,8 +12,10 @@ import scipy
 from . import config
 from .formatting import IO_GEOM
 from .visualization import Visualization
-from .validation import Validation, Stats
-from .data_sources import DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR, IBWC, GDAS, NAM
+from .validation import Validation, Stats 
+from .data_sources import (
+    DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR, IBWC, GDAS, NAM
+)
 from . import forcings
 import subprocess
 
@@ -24,12 +26,72 @@ class Simulation(IO_GEOM, Visualization, Validation):
     """
     def __init__(self, **kwargs):
         """
-        Initializes a SCHISM model setup. When setting attributes, the order 
-        of importance is kwargs > local settings > global config
-        
-        See config.py file for list of acceptable kwargs
+        Initialize a SCHISM model setup.
+
+        The initialization process sets default values from the global
+        `config` file, which can be overridden by keyword arguments. The
+        order of precedence is:
+
+            kwargs > global config
+
+        See `config.py` for the full list of acceptable kwargs.
+
+        Parameters
+        ----------
+        **kwargs : dict, optional
+            Keyword arguments to override default configuration values.
+            Common keys include:
+
+            hindcast_length : str or None
+                Simulation hindcast days e.g. '7 days' (past 7 days).
+            forecast_length : str or None
+                Simulation forecast days e.g. '5 days' (includes today).
+            time_start : datetime, str, or None
+                Simulation start time in UTC (%Y-%m-%d %H:%M:%S) e.g.
+                '2022-01-01 00:00:00'.
+            time_end : datetime, str, or None
+                Simulation end time in UTC (%Y-%m-%d %H:%M:%S) e.g.
+                '2022-01-01 00:00:00'.
+            duration : str or None
+                Total simulation length e.g. '35 days'.
+            timestep : int
+                Model timestep in seconds (default 150).
+            nspool : int
+                Save data into output file every nspool timesteps,
+                default 48 (48*150 = save every 2 hours).
+            ihfskip : int
+                Save new output file every ihfskip timesteps, default
+                576 (576*150 = new NetCDF file every day).
+            write_hotstart : bool
+                Whether to write hotstart files.
+            nhot_write : int
+                Save new hotstart file every nhot_write timesteps,
+                default 576 (576*150 = new hotstart file every day).
+            tide_names : list of str
+                Names of tidal constituents.
+            inflow_settings : list of dict
+                Configuration for fluvial inflows. See `config.py` for
+                formatting guidelines and expected key:value pairs.
+            verbose : bool
+                Enable verbose logging.
+            hotstart_from_HYCOM : bool
+                Use HYCOM data for hotstart initialization (as opposed
+                to restarting from a previous run)
+            use_hotbase : bool
+                Use a hotstart base file as the initial condition.
+            use_streamflow_forecast : bool
+                Include streamflow forecast in simulation. If False,
+                discharge is assumed to be constant from most recent
+                gage observation.
+
+        Raises
+        ------
+        None
+            Note that improperly specified keywords WILL NOT raise a
+            flag, so it is important to make sure that keywords are
+            specified correctly.
         """
-        # First, set defaults from config (might be overwritten by local settings or kwargs)
+        # Set defaults from config (might be overwritten by kwargs)
         self.hindcast_length = config.hindcast_length
         self.forecast_length = config.forecast_length
         self.time_start = config.time_start
@@ -47,6 +109,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self._simdir = config._simdir
         self.hotstart_from_HYCOM = config.hotstart_from_HYCOM
         self.use_hotbase = config.use_hotbase
+        self.use_streamflow_forecast = config.use_streamflow_forecast
         
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
@@ -75,8 +138,9 @@ class Simulation(IO_GEOM, Visualization, Validation):
 
     def _check_dates(self):
         """
-        Inspects specified simulation dates, makes sure we have required information.
-        Sets time_start, time_end, simulation_mode attributes.
+        Inspects specified simulation dates, makes sure we have required
+        information. Sets time_start, time_end, simulation_mode
+        attributes.
         """
         # Get current time
         self.time_now = pd.to_datetime('now', utc=True)
