@@ -209,8 +209,10 @@ class Simulation(IO_GEOM, Visualization, Validation):
         """
         # Download meteorological inputs; sources depend on dates
         in_forecast_range = (self.time_end > self.time_now - pd.to_timedelta('7 days')) # Need forecast product
-        in_archive_range = (self.time_start < self.time_now - pd.to_timedelta('7 days')) and \
-                            (self.time_end > self.time_now - pd.to_timedelta('62 days')) # Need archived forecast product
+        in_archive_range = (
+            (self.time_start < self.time_now - pd.to_timedelta('7 days'))
+            and (self.time_end > self.time_now - pd.to_timedelta('62 days'))
+        ) # Need archived forecast product
         in_hindcast_range = (self.time_start < self.time_now - pd.to_timedelta('31 days')) # Check for NARR
 
         if in_hindcast_range:
@@ -241,6 +243,8 @@ class Simulation(IO_GEOM, Visualization, Validation):
         n,u,_ = self.fluvial.sort_gage_IDs('temp_IDs')
         NOAA.get_dataset('temperature', self, IDs=n, overwrite=overwrite)
         USGS.get_dataset('temperature', self, IDs=u, overwrite=overwrite)
+        s = self.fluvial.sort_NWM_IDs()
+        NWM.get_dataset('streamflow', self, IDs=s)
 
         # Download ocean boundary inputs
         try:
