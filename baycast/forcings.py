@@ -1416,9 +1416,11 @@ class Fluvial():
             temps = self.build_forecast(temps)
         # Final gap-filling
         flows = flows.ffill().bfill()
-        flows[flows<0] = 0 # Testing to see if this solves nsinks issue
+        flows[flows<0] = 0 # Make sure there are no negative inflows
         temps = temps.ffill().bfill()
         temps = temps.fillna(np.nanmean(temps.values))
+        # Build sinks from analytic expressions
+        sinks = self.build_sinks()
 
         # Reshape temps to add salinity=0 everywhere
         msource = np.c_[temps.to_numpy(), np.zeros(temps.shape)].reshape(
@@ -1426,7 +1428,9 @@ class Fluvial():
 
         # Locate the element index nearest to the inflow
         coords = [[i['lon'], i['lat']] for i in self.simulation.inflow_settings]
-        ele = self.simulation.nearest_elem(coords)
+        source_ele = self.simulation.nearest_elem(coords)
+        coords = [[i['lon'], i['lat']] for i in self.simulation.outflow_settings]
+        sink_ele = self.simulation.nearest_elem(coords)
 
         # Create NetCDF file and add attributes
         xrds = xr.Dataset(
@@ -1434,16 +1438,20 @@ class Fluvial():
                 'time_vsource' : (['time_vsource'],
                                   np.arange(len(flows))),
                 'time_msource' : (['time_msource'],
-                                  np.arange(len(flows)))},
+                                  np.arange(len(flows))),
+                'time_vsink' : (['time_vsink'],
+                                  np.arange(len(sinks)))},
             data_vars = {
                 'source_elem' : (['nsources'],
-                                 np.array(ele, dtype=int)+1),
+                                 np.array(source_ele, dtype=int)+1),
+                'sink_elem' : (['nsinks'],
+                                 np.array(sink_ele, dtype=int)+1),
                 'vsource' : (['time_vsource','nsources'],
                              flows.to_numpy()),
                 'msource' : (['time_msource','ntracers','nsources'],
                              msource),
                 'vsink' : (['time_vsink','nsinks'],
-                           np.array([]).reshape(0,0)), # adds empty dimensions
+                           sinks.to_numpy()),
                 'time_step_msource' : (['one'], np.array([86400.])),
                 'time_step_vsource' : (['one'], np.array([86400.])),
                 'time_step_vsink' : (['one'], np.array([86400.]))
@@ -1460,8 +1468,13 @@ class Fluvial():
             'axis': 'T'
         }
         xrds['time_msource'].attrs = xrds['time_vsource'].attrs
+        xrds['time_vsink'].attrs = xrds['time_vsource'].attrs
         xrds['source_elem'].attrs = {
             'long_name': 'source element index',
+            'units': 'index_start_1'
+        }
+        xrds['sink_elem'].attrs = {
+            'long_name': 'sink element index',
             'units': 'index_start_1'
         }
         xrds['vsource'].attrs = {
@@ -1480,12 +1493,19 @@ class Fluvial():
             'coordinates': 'time source_elem',
             'type' : 'data'
         }
+        xrds['vsink'].attrs = {
+            'standard_name': 'water_volume_transport_in_river_channel',
+            'long_name': 'sink discharge',
+            'units': 'm^3/s',
+            'coverage_content_type': 'physicalMeasurement',
+            'coordinates': 'time sink_elem',
+            'type' : 'data'
+        }
         xrds['time_step_vsource'].attrs = {
             'long_name': 'time step in seconds'
         }
-        xrds['time_step_msource'].attrs = {
-            'long_name': 'time step in seconds'
-        }
+        xrds['time_step_msource'].attrs = xrds['time_step_vsource'].attrs
+        xrds['time_step_vsink'].attrs = xrds['time_step_vsource'].attrs
         xrds.attrs = {
             'file_format' : 'NETCDF4',
             'dimname' : list(xrds.dims),
@@ -1493,7 +1513,7 @@ class Fluvial():
             'vars' : list(xrds.data_vars),
             'title': 'SCHISM boundary condition file',
             'intitution': 'Texas Water Development Board',
-            'source': 'USGS, NOAA, IBWC',
+            'source': 'USGS, NOAA, IBWC, TWDB',
             'creator_name': 'Kyle Wright',
             'creator_email': 'Kyle.Wright at twdb.texas.gov',
             'Conventions': 'CF-1.10, ACDD-1.3',
@@ -1505,8 +1525,7 @@ class Fluvial():
         }
         # Save to disk in relevant folder
         xrds.to_netcdf(
-            os.path.join(self.simulation._simdir,'source.nc'),
-            unlimited_dims=['nsinks','time_vsink']
+            os.path.join(self.simulation._simdir,'source.nc')
         )
         return
 
@@ -1689,6 +1708,30 @@ class Fluvial():
                 # Mutliply each flow by flow factor    
                 data[inflow['name']] *= factor
         
+        return data
+
+    def build_sinks(self):
+        """
+        Sorts through the equations for outflows/diversions and
+        creates a timeseries for each outflow point. Returns a cleaned
+        pandas dataframe with data for all simulation days
+        
+        Parameters
+        ----------
+        **Outputs**
+            Pandas dataframe containing cleaned hindcast data, with one
+            column for each inflow
+        """
+        # Initialize a new container for the inflows matching the simulation window
+        data = DataSource._initialize_datetime_df(
+            self.simulation.time_start, self.simulation.time_end, freq='1D'
+        ).tz_localize(None)
+
+        # Loop through outflow
+        for outflow in self.simulation.outflow_settings:
+            # Inflow is based on analytic expression, call lambda function
+            data[outflow['name']] = [outflow['flow'](day) for day in data.index]
+
         return data
 
     def build_forecast(self, data):

@@ -104,6 +104,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.nhot_write = config.nhot_write
         self.tide_names = config.tide_names
         self.inflow_settings = config.inflow_settings
+        self.outflow_settings = config.outflow_settings
         self.verbose = config.verbose
         self._parentdir = config._parentdir
         self._simdir = config._simdir

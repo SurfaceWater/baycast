@@ -127,17 +127,6 @@ inflow_settings = [
     'lat':30.086403,
     'lon':-93.850015,
     'ratio':1
-    # },{
-    # 'name':"Entergy Powerplant Diversion", # Added by KW in v1.2.0
-    # 'type':'equation',
-    # 'gage_IDs':None,
-    # 'flow': lambda date : -2.45*np.sin(np.pi*((date.dayofyear/365)*12+1)/6 + 4.3)-61.31,
-    # 'temp_IDs':['8770475'],
-    # 'nwm_IDs':None,
-    # 'nwm_max':None,
-    # 'lat':29.990515,
-    # 'lon':-93.856743,
-    # 'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #6696"
     },{
     'name':"Entergy Powerplant Return", # Added by KW in v1.2.0
     'type':'equation',
@@ -148,6 +137,7 @@ inflow_settings = [
     'nwm_max':None,
     'lat':30.018579,
     'lon':-93.881759,
+    'ratio':1,
     'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #6696"
     },{
     'name':"Neches",
@@ -216,17 +206,6 @@ inflow_settings = [
     'lon':-94.923755,
     'ratio':1.5,
     'notes':"Scaled up, gage only captures about half the watershed. NWM from further downstream."
-    # },{
-    # 'name':"Cedar Bayou Powerplant Diversion", # Added by KW in v1.2.0
-    # 'type':'equation',
-    # 'gage_IDs':None,
-    # 'flow': lambda date : -19.5*np.sin(np.pi*((date.dayofyear/365)*12+1)/6 + 4.04)-33.17,
-    # 'temp_IDs':['08067252'],
-    # 'nwm_IDs':None,
-    # 'nwm_max':None,
-    # 'lat':29.751584,
-    # 'lon':-94.926054,
-    # 'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #6459"
     },{
     'name':"Cedar Bayou Powerplant Return", # Added by KW in v1.2.0
     'type':'equation',
@@ -237,6 +216,7 @@ inflow_settings = [
     'nwm_max':None,
     'lat':29.755664,
     'lon':-94.817960,
+    'ratio':1,
     'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #6459"
     },{
     'name':"Goose Creek", # Not present in rivers.bp
@@ -300,6 +280,7 @@ inflow_settings = [
     'nwm_max':None,
     'lat':29.754280,
     'lon':-95.299083,
+    'ratio':1,
     'notes':"Constant Q based on diversion/return data from 2015-2023 for NPDES #96172"
     },{
     'name':"Brays Bayou",
@@ -363,6 +344,7 @@ inflow_settings = [
     'nwm_max':None,
     'lat':29.299630,
     'lon':-94.829272,
+    'ratio':1,
     'notes':"Constant Q based on diversion/return data from 2015-2023 for NPDES #47309"
     },{
     'name':"Chocolate/Mustang Bayou",
@@ -586,17 +568,6 @@ inflow_settings = [
     'lat':27.636985,
     'lon':-97.377514,
     'ratio':1
-    # },{
-    # 'name':"Barney Reservoir Powerplant Diversion", # Added by KW in v1.2.0
-    # 'type':'equation',
-    # 'gage_IDs':None,
-    # 'flow': lambda date : -6.2*np.sin(np.pi*((date.dayofyear/365)*12+1)/6 + 4.3)-15.86,
-    # 'temp_IDs':['08211200|08211502'],
-    # 'nwm_IDs':None,
-    # 'nwm_max':None,
-    # 'lat':27.606295,
-    # 'lon':-97.309768,
-    # 'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #8826"
     },{
     'name':"Barney Reservoir Powerplant Return", # Added by KW in v1.2.0
     'type':'equation',
@@ -607,6 +578,7 @@ inflow_settings = [
     'nwm_max':None,
     'lat':27.627186,
     'lon':-97.347037,
+    'ratio':1,
     'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #8826"
     },{
     'name':"Petronila Creek",
@@ -683,6 +655,43 @@ inflow_settings = [
     'lon':-97.289999,
     'ratio':1,
     'notes':"NWM ignored for now due to large overestimation relative to IBWC data"
+    }
+]
+
+outflow_settings = [
+    {
+    'name':"Entergy Powerplant Diversion", # Added by KW in v1.2.0
+    'type':'equation',
+    'gage_IDs':None,
+    'flow': lambda date : -2.45*np.sin(np.pi*((date.dayofyear/365)*12+1)/6 + 4.3)-61.31,
+    'temp_IDs':['8770475'],
+    'nwm_IDs':None,
+    'nwm_max':None,
+    'lat':29.990515,
+    'lon':-93.856743,
+    'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #6696"
+    },{
+    'name':"Cedar Bayou Powerplant Diversion", # Added by KW in v1.2.0
+    'type':'equation',
+    'gage_IDs':None,
+    'flow': lambda date : -19.5*np.sin(np.pi*((date.dayofyear/365)*12+1)/6 + 4.04)-33.17,
+    'temp_IDs':['08067252'],
+    'nwm_IDs':None,
+    'nwm_max':None,
+    'lat':29.751584,
+    'lon':-94.926054,
+    'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #6459"
+    },{
+    'name':"Barney Reservoir Powerplant Diversion", # Added by KW in v1.2.0
+    'type':'equation',
+    'gage_IDs':None,
+    'flow': lambda date : -6.2*np.sin(np.pi*((date.dayofyear/365)*12+1)/6 + 4.3)-15.86,
+    'temp_IDs':['08211200|08211502'],
+    'nwm_IDs':None,
+    'nwm_max':None,
+    'lat':27.606295,
+    'lon':-97.309768,
+    'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #8826"
     }
 ]
 
