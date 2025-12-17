@@ -111,6 +111,9 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.hotstart_from_HYCOM = config.hotstart_from_HYCOM
         self.use_hotbase = config.use_hotbase
         self.use_streamflow_forecast = config.use_streamflow_forecast
+        self.schism_exe = config.schism_exe
+        self.num_partitions = config.num_partitions
+        self.num_scribes = config.num_scribes
         
         # Add attribute information based on kwargs
         for attr, value in kwargs.items():
@@ -288,7 +291,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         orig_dir = os.getcwd()
         os.chdir(self._simdir)
         # Run the model
-        command = "mpirun -np 50 pschism_Ferrari_EVAP_VL.cad100e5 8"
+        command = "mpirun -np %s %s 8" % (self.num_partitions, self.schism_exe, self.num_scribes)
         output = subprocess.check_output(command, text=True, shell=True)
         if self.verbose:
             print(output)
