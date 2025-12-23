@@ -47,6 +47,21 @@ prefer_filtered_Q = True # Prefer "tidally filtered" discharge from USGS if avai
 use_streamflow_forecast = True # Either False (constant) or True (use NWM forecasts)
 download_attempts = 5 # Number of attempts to download environmental files before failing
 
+# Recognizable key:value pairs for an inflow/outflow:
+# 'name': (str) river name
+# 'type': (str) 'gage' or 'equation'
+# 'gage_IDs': (list of str or None) USGS or IBWC gage IDs. separate list items are summed, and backup gages can be specified with "|" operator. e.g. ['ID1|ID2','ID3'] = (ID1 or ID2) + ID3
+# 'temp_IDs': (list of str) NOAA or USGS gage IDs. allows for backups
+# 'nwm_IDs': (list of str or None) NWM stream IDs. allows for sums
+# 'nwm_max': (float or None) maximum allowed NWM streamflow
+# 'flow': (lambda function with "date" variable) analytical function for 'equation' inflows
+# 'ratio: (float) scaling factor for gaged inflows
+# 'nwm_ratio': (bool) controls whether flow ratio is applied to NWM flow
+# 'lat': (float) latitude of inflow
+# 'lon': (float) longitude of inflow
+# 'notes': (str) extra information
+# Note that IBWC gage IDs are specified with a leading "I" to differentiate them from USGS IDs
+
 inflow_settings = [
     {
     'name':"Alabama/Tombigbee Rivers",

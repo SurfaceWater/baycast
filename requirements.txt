@@ -1,10 +1,10 @@
-numpy<2
+numpy>2.3
 matplotlib
 xarray
 netcdf4
 pandas
 scipy
-noaa_coops==0.3.2
+noaa_coops==0.4.0
 dataretrieval==0.0.0
 shapely
 dask
