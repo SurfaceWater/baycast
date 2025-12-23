@@ -13,10 +13,6 @@ import shutil
 from . import config
 from .data_sources import DataSource, GFS, NARR, GDAS, NAM
 
-# import warnings # Suppress some uninformative pandas error
-# warnings.filterwarnings("ignore", category=RuntimeWarning)
-# warnings.filterwarnings("ignore", category=FutureWarning)
-
 #---------------------------------------------
 # Classes for adding forcings to simulations
 #---------------------------------------------
@@ -1399,26 +1395,32 @@ class Fluvial():
         Function to generate inflow source.nc files. Data pre-processed
         from USGS, NOAA, and IBWC.
 
-        Inputs:
-            None, but relies on the existence of up-to-date discharge and
-            temperature data in the forcings folder.
+        Parameters
+        ----------
+            None, but relies on the existence of up-to-date discharge
+            and temperature data in the forcings folder.
         Outputs:
-            Saves to disk the NetCDF files named "source.nc" in the format
-            expected by SCHISM.
+            Saves to disk the NetCDF files named "source.nc" in the
+            format expected by SCHISM.
         """
         # Do pre-processing for flow and temp
         self.build_baseline('flow')
         self.build_baseline('temp')
         flows = self.build_hindcast('flow')
         temps = self.build_hindcast('temp')
-        if self.simulation.simulation_mode == 'forecast':
+        if (
+            self.simulation.simulation_mode == 'forecast'
+            and self.simulation.use_streamflow_forecast
+        ):
             flows = self.build_forecast(flows)
             temps = self.build_forecast(temps)
         # Final gap-filling
         flows = flows.ffill().bfill()
-        flows[flows<0] = 0 # Testing to see if this solves nsinks issue
+        flows[flows<0] = 0 # Make sure there are no negative inflows
         temps = temps.ffill().bfill()
         temps = temps.fillna(np.nanmean(temps.values))
+        # Build sinks from analytic expressions
+        sinks = self.build_sinks()
 
         # Reshape temps to add salinity=0 everywhere
         msource = np.c_[temps.to_numpy(), np.zeros(temps.shape)].reshape(
@@ -1426,34 +1428,53 @@ class Fluvial():
 
         # Locate the element index nearest to the inflow
         coords = [[i['lon'], i['lat']] for i in self.simulation.inflow_settings]
-        ele = self.simulation.nearest_elem(coords)
+        source_ele = self.simulation.nearest_elem(coords)
+        coords = [[i['lon'], i['lat']] for i in self.simulation.outflow_settings]
+        sink_ele = self.simulation.nearest_elem(coords)
 
         # Create NetCDF file and add attributes
         xrds = xr.Dataset(
             coords = {
-                'time_vsource' : (['time_vsource'], np.arange(len(flows))),
-                'time_msource' : (['time_msource'], np.arange(len(flows)))},
+                'time_vsource' : (['time_vsource'],
+                                  np.arange(len(flows))),
+                'time_msource' : (['time_msource'],
+                                  np.arange(len(flows))),
+                'time_vsink' : (['time_vsink'],
+                                  np.arange(len(sinks)))},
             data_vars = {
-                'source_elem' : (['nsources'], np.array(ele, dtype=int)+1),
-                'vsource' : (['time_vsource','nsources'], flows.to_numpy()),
-                'msource' : (['time_msource','ntracers','nsources'], msource),
-                'vsink' : (['time_vsink','nsinks'], np.array([]).reshape(0,0)), # adds empty dimensions
+                'source_elem' : (['nsources'],
+                                 np.array(source_ele, dtype=int)+1),
+                'sink_elem' : (['nsinks'],
+                                 np.array(sink_ele, dtype=int)+1),
+                'vsource' : (['time_vsource','nsources'],
+                             flows.to_numpy()),
+                'msource' : (['time_msource','ntracers','nsources'],
+                             msource),
+                'vsink' : (['time_vsink','nsinks'],
+                           sinks.to_numpy()),
                 'time_step_msource' : (['one'], np.array([86400.])),
                 'time_step_vsource' : (['one'], np.array([86400.])),
-                'time_step_vsink' : (['one'], np.array([86400.])) # Do we need this?
+                'time_step_vsink' : (['one'], np.array([86400.]))
             }
         )
         xrds['time_vsource'].attrs = {
             'standard_name': 'time',
             'long_name': 'time',
-            'units': 'days since {t}'.format(t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ')),
+            'units': 'days since {t}'.format(
+            t=self.simulation.time_start.strftime('%Y-%m-%dT%H:%M:%SZ')
+            ),
             'coverage_content_type': 'coordinate',
             'calendar': 'standard',
             'axis': 'T'
         }
         xrds['time_msource'].attrs = xrds['time_vsource'].attrs
+        xrds['time_vsink'].attrs = xrds['time_vsource'].attrs
         xrds['source_elem'].attrs = {
             'long_name': 'source element index',
+            'units': 'index_start_1'
+        }
+        xrds['sink_elem'].attrs = {
+            'long_name': 'sink element index',
             'units': 'index_start_1'
         }
         xrds['vsource'].attrs = {
@@ -1472,8 +1493,19 @@ class Fluvial():
             'coordinates': 'time source_elem',
             'type' : 'data'
         }
-        xrds['time_step_vsource'].attrs = {'long_name': 'time step in seconds'}
-        xrds['time_step_msource'].attrs = {'long_name': 'time step in seconds'}
+        xrds['vsink'].attrs = {
+            'standard_name': 'water_volume_transport_in_river_channel',
+            'long_name': 'sink discharge',
+            'units': 'm^3/s',
+            'coverage_content_type': 'physicalMeasurement',
+            'coordinates': 'time sink_elem',
+            'type' : 'data'
+        }
+        xrds['time_step_vsource'].attrs = {
+            'long_name': 'time step in seconds'
+        }
+        xrds['time_step_msource'].attrs = xrds['time_step_vsource'].attrs
+        xrds['time_step_vsink'].attrs = xrds['time_step_vsource'].attrs
         xrds.attrs = {
             'file_format' : 'NETCDF4',
             'dimname' : list(xrds.dims),
@@ -1481,7 +1513,7 @@ class Fluvial():
             'vars' : list(xrds.data_vars),
             'title': 'SCHISM boundary condition file',
             'intitution': 'Texas Water Development Board',
-            'source': 'USGS, NOAA, IBWC',
+            'source': 'USGS, NOAA, IBWC, TWDB',
             'creator_name': 'Kyle Wright',
             'creator_email': 'Kyle.Wright at twdb.texas.gov',
             'Conventions': 'CF-1.10, ACDD-1.3',
@@ -1492,19 +1524,25 @@ class Fluvial():
             'license': 'Freely Distributed'
         }
         # Save to disk in relevant folder
-        xrds.to_netcdf(os.path.join(self.simulation._simdir,'source.nc'), unlimited_dims=['nsinks','time_vsink'])
+        xrds.to_netcdf(
+            os.path.join(self.simulation._simdir,'source.nc')
+        )
         return
 
     def sort_gage_IDs(self, key='gage_IDs'):
         """
-        Sort through all inflows to find the observation stations at which we
-        need to download a given data type, as specified by the inflows key name.
+        Sort through all inflows to find the observation stations at
+        which we need to download a given data type, as specified by the
+        inflows key name.
         
-        **Inputs**
-            key (str) : Key of the 'inflows' dictionary through which to search.
-                Options are currently 'gage_IDs' and 'temp_IDs'
+        Parameters
+        ----------
+        key (str)
+            Key of the 'inflows' dictionary through which to search.
+            Options are currently 'gage_IDs' and 'temp_IDs'
         **Outputs**
-            Three lists of station IDs in the order (IDs_NOAA, IDs_USGS, IDs_IBWC)
+            Three lists of station IDs in the order (IDs_NOAA, IDs_USGS,
+            IDs_IBWC)
         """
         IDs_noaa = [] # Initialize lists
         IDs_usgs = []
@@ -1541,8 +1579,8 @@ class Fluvial():
 
     def sort_NWM_IDs(self):
         """
-        Sort through all inflows to find the National Water Model COMIDs at which we
-        need to download discharge forecasts.
+        Sort through all inflows to find the National Water Model COMIDs
+        at which we need to download discharge forecasts.
         
         **Outputs**
             List of COMIDs
@@ -1559,14 +1597,18 @@ class Fluvial():
 
     def build_hindcast(self, keyword='flow'):
         """
-        Sorts through the downloaded data for streamflow/temperature and creates a timeseries
-        for each inflow point. Returns a cleaned pandas dataframe with data for all hindcast
-        days and NaNs for all forecast days.
+        Sorts through the downloaded data for streamflow/temperature and
+        creates a timeseries for each inflow point. Returns a cleaned
+        pandas dataframe with data for all hindcast days and NaNs for
+        all forecast days.
         
-        **Inputs**
-            keyword (str) : Either 'flow' or 'temp'; specifies which data type to use
+        Parameters
+        ----------
+        keyword (str)
+            Either 'flow' or 'temp'; specifies which data type to use
         **Outputs**
-            Pandas dataframe containing cleaned hindcast data, with one column for each inflow
+            Pandas dataframe containing cleaned hindcast data, with one
+            column for each inflow
         """
         keyterm = {'flow':'gage_IDs','temp':'temp_IDs'}
         if getattr(self,keyword+'_baseline',None) is None:
@@ -1574,7 +1616,9 @@ class Fluvial():
 
         dfs = []
         # Use glob to find all files with 'flow' in the filename
-        files = glob.glob(os.path.join(self.simulation._parentdir,'data','OBS','*%s*.csv' % keyword))
+        files = glob.glob(os.path.join(
+            self.simulation._parentdir,'data','OBS','*%s*.csv' % keyword)
+        )
         for file_path in files:
             dfs.append(pd.read_csv(file_path, index_col='datetime',
                        parse_dates=True, infer_datetime_format=True))
@@ -1582,18 +1626,19 @@ class Fluvial():
         df = pd.concat(dfs, axis=1)
         
         # First gap-filling:
-        df = df.interpolate(method='linear', limit=7).ffill(limit_area='outside').bfill(limit_area='outside')
+        df = df.interpolate(method='linear', limit=7).bfill(limit_area='outside')
         
         # Initialize a new container for the inflows matching the simulation window
         data = DataSource._initialize_datetime_df(
-            self.simulation.time_start, self.simulation.time_end, freq='1D').tz_localize(None)
+            self.simulation.time_start, self.simulation.time_end, freq='1D'
+        ).tz_localize(None)
 
         # Loop through inflows
         for inflow in self.simulation.inflow_settings:
 
             if inflow[keyterm[keyword]] is None:
                 # Inflow is based on analytic expression, call lambda function
-                data[inflow['name']] = [inflow[keyterm](day) for day in data.index]
+                data[inflow['name']] = [inflow[keyword](day) for day in data.index]
                 continue
 
             data[inflow['name']] = np.nan # Initialize inflow column to NaN
@@ -1636,7 +1681,8 @@ class Fluvial():
                 else:
                     # For multiple options, initialize a new container for just that river
                     multiflow = DataSource._initialize_datetime_df(
-                        self.simulation.time_start, self.simulation.time_end, freq='1D').tz_localize(None)
+                        self.simulation.time_start, self.simulation.time_now, freq='1D'
+                    ).tz_localize(None)
                     multiflow[inflow['name']] = np.nan
                     gage_options = gage_ID.split('|') # Find all gage options
                     for gage_option in gage_options:
@@ -1664,26 +1710,90 @@ class Fluvial():
         
         return data
 
+    def build_sinks(self):
+        """
+        Sorts through the equations for outflows/diversions and
+        creates a timeseries for each outflow point. Returns a cleaned
+        pandas dataframe with data for all simulation days
+        
+        Parameters
+        ----------
+        **Outputs**
+            Pandas dataframe containing cleaned hindcast data, with one
+            column for each inflow
+        """
+        # Initialize a new container for the inflows matching the simulation window
+        data = DataSource._initialize_datetime_df(
+            self.simulation.time_start, self.simulation.time_end, freq='1D'
+        ).tz_localize(None)
+
+        # Loop through outflow
+        for outflow in self.simulation.outflow_settings:
+            # Inflow is based on analytic expression, call lambda function
+            data[outflow['name']] = [outflow['flow'](day) for day in data.index]
+
+        return data
+
     def build_forecast(self, data):
         """
-        Adds forecast portion of the timeseries to each inflow.
-        At the moment, just carry present day forward for all data. Update with better approach later.
+        Adds forecast portion of the timeseries to each inflow. Returns
+        a cleaned pandas dataframe with data for all forecast days
+
+        Parameters
+        ----------
+        data (pandas dataframe)
+            Cleaned hindcast data to update with forecast
+        **Outputs**
+            Pandas dataframe containing cleaned hindcast and forecast data
         """
+        dfs = []
+        file = glob.glob(os.path.join(
+            self.simulation._parentdir,'data','NWM','*flow*.csv'))[0]
+        df = pd.read_csv(file, index_col='datetime',
+                         parse_dates=True, infer_datetime_format=True)
+
+        # Loop through inflows
+        for inflow in self.simulation.inflow_settings:
+            if inflow['nwm_IDs'] is None:
+                # skip inflows without nwm forecasts
+                continue
+
+            # Loop through all associated streams 
+            for n, stream_ID in enumerate(inflow['nwm_IDs']):
+                # Enforce max allowed forecast
+                df[stream_ID].clip(0, inflow['nwm_max'], inplace=True)
+                if n==0:
+                    flow_forecast = df[stream_ID]
+                elif n>0:
+                    flow_forecast += df[stream_ID]
+            # Replace NaNs with flow forecasts
+            data[inflow['name']] = data[inflow['name']].fillna(flow_forecast)
+
+            if 'nwm_ratio' not in inflow:
+                continue
+            elif inflow['nwm_ratio']:
+                # If key exists and is true, scale forecast by flow ratio
+                data[inflow['name']] *= inflow['ratio']
+
         return data.ffill()
 
     def build_baseline(self, keyword='flow', window_size=62):
         """
-        Function builds a 'baseline' DataFrame, which contains the historical
-        monthly average for that gage (post-processed with a rolling average
-        window of size 'window_size' days to smooth out month-to-month variability)
+        Function builds a 'baseline' DataFrame, which contains the
+        historical monthly average for that gage (post-processed with a
+        rolling average window of size 'window_size' days to smooth out
+        month-to-month variability)
         
-        **Inputs**
-            keyword (str) : 'flow' or 'temp', datatype for which to build baseline
-            window_size (int) : Number of days used in moving-average filter
+        Parameters
+        ----------
+        keyword (str)
+            'flow' or 'temp', datatype for which to build baseline
+            window_size (int) : Number of days used in moving-average
+            filter
         **Outputs**
-            pandas.DataFrame containing the dates of the simulation with baseline
-            data for each gage for which we have monthly data is saved as an
-            attribute of this Fluvial object.
+            pandas.DataFrame containing the dates of the simulation with
+            baseline data for each gage for which we have monthly data
+            is saved as an attribute of this Fluvial object.
         """
         # Load monthly data
         avg_monthly = pd.read_csv(os.path.join(self.simulation._parentdir,
@@ -1702,7 +1812,8 @@ class Fluvial():
         # Get rid of month column
         expanded_monthly = expanded_monthly.drop('month', axis=1)
         # Apply 1-month rolling average to smooth out curve
-        expanded_monthly = expanded_monthly.rolling(window_size, center=True, min_periods=1).mean()
+        expanded_monthly = expanded_monthly.rolling(
+            window_size, center=True, min_periods=1).mean()
         # Save to attribute
         setattr(self, keyword+'_baseline', expanded_monthly)
         return

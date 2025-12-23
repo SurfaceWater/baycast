@@ -176,5 +176,6 @@ OAuth2.json
 *.nc
 outputs/*.npz
 data/OBS/*.csv
-run270b/bctides.in
-run270b/param.nml
+data/NWM/*.csv
+*/bctides.in
+*/param.nml
