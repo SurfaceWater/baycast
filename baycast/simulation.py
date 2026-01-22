@@ -14,7 +14,7 @@ from .formatting import IO_GEOM
 from .visualization import Visualization
 from .validation import Validation, Stats 
 from .data_sources import (
-    DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR, IBWC, GDAS, NAM
+    DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR, IBWC, GDAS, NAM, NWM
 )
 from . import forcings
 import subprocess
