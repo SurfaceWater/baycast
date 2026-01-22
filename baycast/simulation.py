@@ -291,7 +291,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         orig_dir = os.getcwd()
         os.chdir(self._simdir)
         # Run the model
-        command = "mpirun -np %s %s 8" % (self.num_partitions, self.schism_exe, self.num_scribes)
+        command = f"mpirun -np {self.num_partitions} {self.schism_exe} {self.num_scribes}"
         output = subprocess.check_output(command, text=True, shell=True)
         if self.verbose:
             print(output)
