@@ -4,8 +4,8 @@ xarray
 netcdf4
 pandas
 scipy
-noaa_coops==0.4.0
-dataretrieval==0.0.0
+noaa_coops==0.4.0h
+dataretrieval==1.1.2
 shapely
 dask
 cmocean

@@ -830,9 +830,11 @@ class IO_GEOM():
                 xrds.attrs = {
                     'title': 'TEXAS BAYCAST Hydrodynamic 2D Surface Product',
                     'intitution': 'Texas Water Development Board',
+                    'contact_email': "coastal-data at twdb.texas.gov",
                     'source': 'SCHISM',
                     'creator_name': 'Kyle Wright',
-                    'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                    'maintainer_name': 'Alex Barth',
+                    'maintainer_email': 'Alex.Barth at twdb.texas.gov',
                     'file_type': 'FEM',
                     'Conventions': 'CF-1.10, ACDD-1.3',
                     'grid_type': 'Triangular',
@@ -965,11 +967,13 @@ class IO_GEOM():
                 }
                 # Add global attributes
                 xrds.attrs = {
-                    'title': 'TEXAS BAYCAST Chemistry 2D Surface Product',
+                    'title': 'TEXAS BAYCAST Chemistry 3D Product',
                     'intitution': 'Texas Water Development Board',
+                    'contact_email': "coastal-data at twdb.texas.gov",
                     'source': 'SCHISM',
                     'creator_name': 'Kyle Wright',
-                    'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                    'maintainer_name': 'Alex Barth',
+                    'maintainer_email': 'Alex.Barth at twdb.texas.gov',
                     'file_type': 'FEM',
                     'Conventions': 'CF-1.10, ACDD-1.3',
                     'grid_type': 'Triangular',
@@ -1169,11 +1173,13 @@ class IO_GEOM():
 
                 # Add global attributes
                 xrds.attrs = {
-                    'title': 'TEXAS BAYCAST Hydrodynamic 2D Depth-Averaged Product',
+                    'title': 'TEXAS BAYCAST Chemistry 3D Product',
                     'intitution': 'Texas Water Development Board',
+                    'contact_email': "coastal-data at twdb.texas.gov",
                     'source': 'SCHISM',
                     'creator_name': 'Kyle Wright',
-                    'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                    'maintainer_name': 'Alex Barth',
+                    'maintainer_email': 'Alex.Barth at twdb.texas.gov',
                     'file_type': 'FEM',
                     'Conventions': 'CF-1.10, ACDD-1.3',
                     'grid_type': 'Triangular',
@@ -1309,11 +1315,13 @@ class IO_GEOM():
                 }
                 # Add global attributes
                 xrds.attrs = {
-                    'title': 'TEXAS BAYCAST Chemistry 2D Depth-Averaged Product',
+                    'title': 'TEXAS BAYCAST Chemistry 3D Product',
                     'intitution': 'Texas Water Development Board',
+                    'contact_email': "coastal-data at twdb.texas.gov",
                     'source': 'SCHISM',
                     'creator_name': 'Kyle Wright',
-                    'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                    'maintainer_name': 'Alex Barth',
+                    'maintainer_email': 'Alex.Barth at twdb.texas.gov',
                     'file_type': 'FEM',
                     'Conventions': 'CF-1.10, ACDD-1.3',
                     'grid_type': 'Triangular',
@@ -1494,11 +1502,13 @@ class IO_GEOM():
 
             # Add global attributes
             xrds.attrs = {
-                'title': 'TEXAS BAYCAST Hydrodynamic 3D Product',
+                'title': 'TEXAS BAYCAST Chemistry 3D Product',
                 'intitution': 'Texas Water Development Board',
+                'contact_email': "coastal-data at twdb.texas.gov",
                 'source': 'SCHISM',
                 'creator_name': 'Kyle Wright',
-                'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                'maintainer_name': 'Alex Barth',
+                'maintainer_email': 'Alex.Barth at twdb.texas.gov',
                 'file_type': 'FEM',
                 'Conventions': 'CF-1.10, ACDD-1.3',
                 'grid_type': 'Mixed Triangular/Quad',
@@ -1669,9 +1679,11 @@ class IO_GEOM():
                 xrds.attrs = {
                     'title': 'TEXAS BAYCAST Chemistry 3D Product',
                     'intitution': 'Texas Water Development Board',
+                    'contact_email': "coastal-data at twdb.texas.gov",
                     'source': 'SCHISM',
                     'creator_name': 'Kyle Wright',
-                    'creator_email': 'Kyle.Wright at twdb.texas.gov',
+                    'maintainer_name': 'Alex Barth',
+                    'maintainer_email': 'Alex.Barth at twdb.texas.gov',
                     'file_type': 'FEM',
                     'Conventions': 'CF-1.10, ACDD-1.3',
                     'grid_type': 'Mixed Triangular/Quad',
