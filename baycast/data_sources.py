@@ -88,7 +88,7 @@ class DataSource():
         return
 
     @staticmethod
-    def _initialize_datetime_df(begin_date, end_date, freq="1H"):
+    def _initialize_datetime_df(begin_date, end_date, freq="1h"):
         """Initialize an empty DataFrame with correct datetime index"""
         # Build dataframe in which to save data
         dti = pd.date_range(start=begin_date, end=end_date, freq=freq)
@@ -210,7 +210,7 @@ class _NOAA(DataSource):
                          save=True,
                          output=False,
                          overwrite=False,
-                         freq="1H",
+                         freq="1h",
                          fill=True,
                          **kwargs):
         """
@@ -2044,7 +2044,7 @@ class _NWM(DataSource):
         ).tz_localize(None)
 
         flows_hrly = self._initialize_datetime_df(
-            begin_date, end_date, "1H").tz_localize(None)
+            begin_date, end_date, "1h").tz_localize(None)
         flows_hrly[IDs] = np.nan # initialize columns as stream IDs
 
         for datetime in flows_hrly.index:
