@@ -15,8 +15,10 @@
 #SBATCH -A ADCIRC                 # Project/Allocation name
 #SBATCH --mail-user=kyleawright@utexas.edu
 
-source /home1/06860/wrightky/miniforge3/bin/activate base
-conda activate spill
+
+source source /home1/10056/texaswater/miniforge3/bin/activate baycast # this must be updated for specific user's account
+conda activate baycast # i believe this is redundant
+
 
 # File management
 mv ../outputs/20*/hotstart_*.nc ../outputs/Hotstart_Collection/
