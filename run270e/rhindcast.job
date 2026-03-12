@@ -15,7 +15,7 @@
 #SBATCH -A BCS24008                 # Project/Allocation name
 #SBATCH --mail-user=alex.barth@twdb.texas.gov
 
-source source /home1/10056/texaswater/miniforge3/bin/activate baycast # this must be updated for specific user's account
+source /home1/10056/texaswater/miniforge3/bin/activate baycast # this must be updated for specific user's account
 conda activate baycast # i believe this is redundant
 
 # File management
