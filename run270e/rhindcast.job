@@ -12,7 +12,7 @@
 #SBATCH -n 224                    # Total # of mpi tasks
 #SBATCH -t 48:00:00               # Run time (hh:mm:ss)
 #SBATCH --mail-type=all           # Send email at begin and end of job
-#SBATCH -A ADCIRC                 # Project/Allocation name
+#SBATCH -A BCS24008                 # Project/Allocation name
 #SBATCH --mail-user=alex.barth@twdb.texas.gov
 
 source source /home1/10056/texaswater/miniforge3/bin/activate baycast # this must be updated for specific user's account
