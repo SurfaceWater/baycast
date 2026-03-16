@@ -1411,7 +1411,7 @@ class _GFS(DataSource):
         end_date = min(self.simulation.time_now - pd.Timedelta('4 days'),
                        self.simulation.time_end).normalize()
 
-        dti = self._initialize_datetime_df(begin_date, end_date, freq="3H")
+        dti = self._initialize_datetime_df(begin_date, end_date, freq="3h")
         files = []
 
         for dt in dti.index:
@@ -1563,7 +1563,7 @@ class _GDAS(DataSource):
                          # self.simulation.time_start - pd.Timedelta('1 day')).normalize()
         end_date = (self.simulation.time_now - pd.Timedelta('6 days')).normalize()
 
-        dti = self._initialize_datetime_df(begin_date, end_date, freq="3H")
+        dti = self._initialize_datetime_df(begin_date, end_date, freq="3h")
         files = []
 
         for dt in dti.index:
