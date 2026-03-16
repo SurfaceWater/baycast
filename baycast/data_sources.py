@@ -103,7 +103,7 @@ class DataSource():
         Used to avoid overwriting forcing files on the disk when we download new data"""
         # Read downloaded gage data, making sure to parse datetimes
         old_df = pd.read_csv(path, index_col='datetime',
-                             parse_dates=True, infer_datetime_format=True)
+                             parse_dates=True)
         try:
             # Add new data to dataframe and save
             old_df = old_df.join(new_df)
@@ -705,10 +705,8 @@ class _NOAA(DataSource):
                         'Verified Hourly Height Water Level']:
             try:
                 date_range = station.data_inventory[product]
-                start_date = pd.to_datetime(date_range['start_date'],
-                                            infer_datetime_format = True).tz_localize('UTC')
-                end_date = pd.to_datetime(date_range['end_date'],
-                                          infer_datetime_format = True).tz_localize('UTC')
+                start_date = pd.to_datetime(date_range['start_date']).tz_localize('UTC')
+                end_date = pd.to_datetime(date_range['end_date']).tz_localize('UTC')
 
                 if sim_time_start < end_date and sim_time_end > start_date:
                     # Times overlap, return true

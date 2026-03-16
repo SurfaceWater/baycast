@@ -1622,7 +1622,7 @@ class Fluvial():
         )
         for file_path in files:
             dfs.append(pd.read_csv(file_path, index_col='datetime',
-                       parse_dates=True, infer_datetime_format=True))
+                       parse_dates=True))
         # Combine all files into one DataFrame
         df = pd.concat(dfs, axis=1)
         
@@ -1751,7 +1751,7 @@ class Fluvial():
         file = glob.glob(os.path.join(
             self.simulation._parentdir,'data','NWM','*flow*.csv'))[0]
         df = pd.read_csv(file, index_col='datetime',
-                         parse_dates=True, infer_datetime_format=True)
+                         parse_dates=True)
 
         # Loop through inflows
         for inflow in self.simulation.inflow_settings:
