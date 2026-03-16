@@ -74,8 +74,9 @@ class Tides():
 
         # write tidal harmonic for each boundary
         for i,ibnd in enumerate(ibnds):
+            nobn = int(self.simulation.nobn[ibnd-1]) #number of nodes at this bnd
             fstr = '{} '+'{} '*len(flags[i])+'!ocean\n'
-            fid.write(fstr.format(self.simulation.nobn[ibnd-1],*flags[i]))
+            fid.write(fstr.format(nobn, *flags[i]))
 
             # Interpolate to boundary
             ap = self.interp_tides_to_bnd(ibnd)
@@ -83,19 +84,19 @@ class Tides():
             # Write tidal amp and phase for elevation
             if Z0!=0:
                 fid.write('Z0\n')
-                [fid.write('{} 0.0\n'.format(Z0)) for i in np.arange(self.simulation.nobn)]
+                [fid.write('{} 0.0\n'.format(Z0)) for i in range(nobn)]
             for m,tname in enumerate(self.simulation.tide_names):  
                 fid.write('{}\n'.format(tname.lower()))
-                for k in np.arange(self.simulation.nobn):
+                for k in range(nobn):
                     fid.write('{:8.6f} {:.6f}\n'.format(*ap[0,m,k]))
 
             # Write tidal amp and phase for velocities
             if Z0!=0:
                 fid.write('Z0\n')
-                [fid.write('0.0 0.0 0.0 0.0\n') for i in np.arange(self.simulation.nobn)]
+                [fid.write('0.0 0.0 0.0 0.0\n') for i in range(nobn)]
             for m,tname in enumerate(self.simulation.tide_names): 
                 fid.write('{}\n'.format(tname.lower()))
-                for k in np.arange(self.simulation.nobn):
+                for k in range(nobn):
                     fid.write('{:8.6f} {:.6f} {:8.6f} {:.6f}\n'.format(*ap[1,m,k],*ap[2,m,k]))
 
         fid.write('1 !temperature relax\n')
