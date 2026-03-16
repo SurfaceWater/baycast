@@ -318,7 +318,7 @@ class Ocean():
         # Determine whether this is a boundary or nudging file
         if '_nu' not in file['filename']:
             # Boundary th.nc file
-            dti = DataSource._initialize_datetime_df(begin_date, end_date, "3H")
+            dti = DataSource._initialize_datetime_df(begin_date, end_date, "3h")
             # Get SCHISM boundary node xyz
             # 2D grid for wse
             lxi0 = self.simulation.x[self.simulation.iobn[0]] % 360
