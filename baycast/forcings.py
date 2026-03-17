@@ -361,7 +361,7 @@ class Ocean():
         for target_time in dti.index:
             try:
                 # Find the time index in the HYCOM data
-                tt = int(np.argwhere(abs(hycom_times - target_time) < pd.to_timedelta('1 min')))
+                tt = int(np.abs(hycom_times - target_time).total_seconds().argmin())
                 ts_interp['time'].append(tt)
 
                 # for each variable in that filename
