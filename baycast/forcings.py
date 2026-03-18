@@ -407,7 +407,7 @@ class Ocean():
             # Reshape the data
             if (v!='elev') and ('_nu' not in file['filename']):
                 ts_interp[v]=ts_interp[v].reshape([
-                    len(dti),int(self.simulation.nobn),int(self.simulation.nvrt)])
+                    len(dti),int(self.simulation.nobn[0]),int(self.simulation.nvrt)])
             elif '_nu' in file['filename']:
                 ts_interp[v]=ts_interp[v].reshape([
                     len(dti),len(bind),int(self.simulation.nvrt)])
