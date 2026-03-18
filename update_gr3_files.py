@@ -88,8 +88,6 @@ def write_gr3(fname, ne, nn, x, y, values, i34, conn, title=None):
 def write_tvd_prop(fname, ne, value=1):
     """Write tvd.prop with a constant integer value per element."""
     with open(fname, "w") as f:
-        f.write("tvd.prop\n")
-        f.write(f"{ne}\n")
         for e in range(1, ne + 1):
             f.write(f"{e} {int(value)}\n")
 
