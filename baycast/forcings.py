@@ -511,7 +511,11 @@ class Ocean():
         # Load hycom files to get dimensions
         # TO-DO: This command won't work well at HYCOM version breaks, fix later with loop
         print('Loading HYCOM data...')
-        self.ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=self._drop_excess_coords)
+        try:
+            self.ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=self._drop_excess_coords)
+        except:
+            self.ds = self._read_broken_hycoms(hycom_files, True)
+
         # Filter any bad data
         self.ds = self.clip_hycom_extremes(self.ds)
 
@@ -688,7 +692,7 @@ class Ocean():
         fdata=fft(data,axis=0)
 
         #design filter
-        N=ds[0];
+        N=ds[0]
         filt=np.ones(N)
         k=int(np.floor(cutoff_f*N*delta_t))
         filt[k]=0.715
@@ -706,6 +710,56 @@ class Ocean():
         #lp results
         lfdata=np.real(ifft(fdata,axis=0))+mdata
         return lfdata
+    
+    def _read_broken_hycoms(self, hycom_files, delete_bad = True):
+        """
+        Load HYCOM files sequentially.
+        Only to be used as a back-up if open_mfdataset fails
+        Inputs:
+            hycom_files : (list) hycom_file paths
+            delete_bad : (bool) if true will remove bad hycom from disk
+        """
+        print('WARNING: Some issue with loading hycom files, will try sequential loading')
+        
+        good_ds = None
+        for f in sorted(hycom_files):
+            try:
+                with xr.open_dataset(f) as ds_raw:
+                    ds_i = self._drop_excess_coords(ds_raw)
+                
+                tdim = [d for d in ds_i.dims][["time" in d.lower() for d in ds_i.dims].index(True)]
+                
+                out_of_range = bool(np.any([
+                    pd.to_datetime(ds_i[tdim].values.min(), utc = True) < self.simulation.time_start - pd.to_timedelta('3 days'),
+                    pd.to_datetime(ds_i[tdim].values.max(), utc = True) > self.simulation.time_end + pd.to_timedelta('3 days')
+                ]))
+
+                if out_of_range:
+                    raise ValueError("File date range is out of sim window")
+                
+                if good_ds is None:
+                    good_ds = ds_i
+                    continue
+
+                good_ds = xr.combine_by_coords([good_ds, ds_i],
+                                            compat = 'no_conflicts',
+                                            data_vars='minimal',
+                                            combine_attrs='drop_conflicts'
+                                            )
+            except Exception as e:
+                print(f"Bad hycom file for {f}: {e}")
+                if delete_bad:
+                    try:
+                        os.remove(f)
+                        print('Deleted file...')
+                    except:
+                        print('unable to delete file...')
+
+        if good_ds is None:
+            raise RuntimeError('No HYCOM files were able to be read')
+        return good_ds
+
+
 
 class Meteorology():
     """

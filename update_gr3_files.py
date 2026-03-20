@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Generate SCHISM accessory .gr3 files
-
+GenAI - USE WITH CAUTION
 
 Files created/overwritten:
   - albedo.gr3

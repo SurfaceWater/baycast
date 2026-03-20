@@ -1,0 +1,52 @@
+# Version 1.3.0
+Major update!
+
+### Core changes
+- Implemented a new vertical grid to reduce layers in shallow regions. No change to horizontal grid
+- Switched run directory with 270e
+- 3D products will no longer be backwards compatible with BAYCAST<1.3.0, however 2D products will still function due to consistent hgrid.
+
+### Minor Changes
+- change syntax for numpy and pandas to allow for compatibility with numpy >2.4 and pandas > 2.2
+    - specific synatx for pd.date_range hourly frequency to 'h' rather than "H" (pandas officially depreciated in 2.2.0 FEB 2025)
+    - reformated int(self.nobn) to avoid array-indexing issues with newer numpys
+    - Should maintain backwards compatibility to numpy 2.2 and pandas 2.0
+- updated attributes for current contact information
+- Added changelog! (note that previous logged changes were guessed by Alex)
+
+
+### Bug fixes
+- implemented a solution to avoid non-monotic errors in reading HYCOM files
+    - This should resolve new-years eve/day bug and faulty problems from single bad HYCOM days.
+    - Also includes a check to see if faulty HYCOMs are way outside simulation window (this was something I ran into)
+
+### Update author:
+- Dr. Alex Barth
+
+# Version 1.2.0
+Major update!
+Last major change from Dr. Kyle Wright
+
+### Core Changes
+- Addition of National Water Model for streamflow forecast
+- Updates to several inflow parameters
+
+### Minor Changes
+- Update numpy requirement to >2.2
+- Update 
+
+### Update author:
+Dr. Kyle Wright
+
+# Version 1.1.2:
+
+### Core Changes:
+- Inflow improvements tgargeted near Port Isabel
+- New Horizontal datum (moved run270b22 to run270d). There will be no backwards compatilbity to 1.0
+
+### Minor Changes:
+- Current validation improvement
+- New horiz
+
+### Update author:
+Dr. Kyle Wright
