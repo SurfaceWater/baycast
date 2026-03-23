@@ -88,7 +88,7 @@ class DataSource():
         return
 
     @staticmethod
-    def _initialize_datetime_df(begin_date, end_date, freq="1H"):
+    def _initialize_datetime_df(begin_date, end_date, freq="1h"):
         """Initialize an empty DataFrame with correct datetime index"""
         # Build dataframe in which to save data
         dti = pd.date_range(start=begin_date, end=end_date, freq=freq)
@@ -103,7 +103,7 @@ class DataSource():
         Used to avoid overwriting forcing files on the disk when we download new data"""
         # Read downloaded gage data, making sure to parse datetimes
         old_df = pd.read_csv(path, index_col='datetime',
-                             parse_dates=True, infer_datetime_format=True)
+                             parse_dates=True)
         try:
             # Add new data to dataframe and save
             old_df = old_df.join(new_df)
@@ -210,7 +210,7 @@ class _NOAA(DataSource):
                          save=True,
                          output=False,
                          overwrite=False,
-                         freq="1H",
+                         freq="1h",
                          fill=True,
                          **kwargs):
         """
@@ -705,10 +705,8 @@ class _NOAA(DataSource):
                         'Verified Hourly Height Water Level']:
             try:
                 date_range = station.data_inventory[product]
-                start_date = pd.to_datetime(date_range['start_date'],
-                                            infer_datetime_format = True).tz_localize('UTC')
-                end_date = pd.to_datetime(date_range['end_date'],
-                                          infer_datetime_format = True).tz_localize('UTC')
+                start_date = pd.to_datetime(date_range['start_date']).tz_localize('UTC')
+                end_date = pd.to_datetime(date_range['end_date']).tz_localize('UTC')
 
                 if sim_time_start < end_date and sim_time_end > start_date:
                     # Times overlap, return true
@@ -1413,7 +1411,7 @@ class _GFS(DataSource):
         end_date = min(self.simulation.time_now - pd.Timedelta('4 days'),
                        self.simulation.time_end).normalize()
 
-        dti = self._initialize_datetime_df(begin_date, end_date, freq="3H")
+        dti = self._initialize_datetime_df(begin_date, end_date, freq="3h")
         files = []
 
         for dt in dti.index:
@@ -1565,7 +1563,7 @@ class _GDAS(DataSource):
                          # self.simulation.time_start - pd.Timedelta('1 day')).normalize()
         end_date = (self.simulation.time_now - pd.Timedelta('6 days')).normalize()
 
-        dti = self._initialize_datetime_df(begin_date, end_date, freq="3H")
+        dti = self._initialize_datetime_df(begin_date, end_date, freq="3h")
         files = []
 
         for dt in dti.index:
@@ -2044,7 +2042,7 @@ class _NWM(DataSource):
         ).tz_localize(None)
 
         flows_hrly = self._initialize_datetime_df(
-            begin_date, end_date, "1H").tz_localize(None)
+            begin_date, end_date, "1h").tz_localize(None)
         flows_hrly[IDs] = np.nan # initialize columns as stream IDs
 
         for datetime in flows_hrly.index:

@@ -74,8 +74,9 @@ class Tides():
 
         # write tidal harmonic for each boundary
         for i,ibnd in enumerate(ibnds):
+            nobn = int(self.simulation.nobn[ibnd-1]) #number of nodes at this bnd
             fstr = '{} '+'{} '*len(flags[i])+'!ocean\n'
-            fid.write(fstr.format(self.simulation.nobn[ibnd-1],*flags[i]))
+            fid.write(fstr.format(nobn, *flags[i]))
 
             # Interpolate to boundary
             ap = self.interp_tides_to_bnd(ibnd)
@@ -83,19 +84,19 @@ class Tides():
             # Write tidal amp and phase for elevation
             if Z0!=0:
                 fid.write('Z0\n')
-                [fid.write('{} 0.0\n'.format(Z0)) for i in np.arange(self.simulation.nobn)]
+                [fid.write('{} 0.0\n'.format(Z0)) for i in range(nobn)]
             for m,tname in enumerate(self.simulation.tide_names):  
                 fid.write('{}\n'.format(tname.lower()))
-                for k in np.arange(self.simulation.nobn):
+                for k in range(nobn):
                     fid.write('{:8.6f} {:.6f}\n'.format(*ap[0,m,k]))
 
             # Write tidal amp and phase for velocities
             if Z0!=0:
                 fid.write('Z0\n')
-                [fid.write('0.0 0.0 0.0 0.0\n') for i in np.arange(self.simulation.nobn)]
+                [fid.write('0.0 0.0 0.0 0.0\n') for i in range(nobn)]
             for m,tname in enumerate(self.simulation.tide_names): 
                 fid.write('{}\n'.format(tname.lower()))
-                for k in np.arange(self.simulation.nobn):
+                for k in range(nobn):
                     fid.write('{:8.6f} {:.6f} {:8.6f} {:.6f}\n'.format(*ap[1,m,k],*ap[2,m,k]))
 
         fid.write('1 !temperature relax\n')
@@ -317,7 +318,7 @@ class Ocean():
         # Determine whether this is a boundary or nudging file
         if '_nu' not in file['filename']:
             # Boundary th.nc file
-            dti = DataSource._initialize_datetime_df(begin_date, end_date, "3H")
+            dti = DataSource._initialize_datetime_df(begin_date, end_date, "3h")
             # Get SCHISM boundary node xyz
             # 2D grid for wse
             lxi0 = self.simulation.x[self.simulation.iobn[0]] % 360
@@ -360,7 +361,7 @@ class Ocean():
         for target_time in dti.index:
             try:
                 # Find the time index in the HYCOM data
-                tt = int(np.argwhere(abs(hycom_times - target_time) < pd.to_timedelta('1 min')))
+                tt = int(np.abs(hycom_times - target_time).total_seconds().argmin())
                 ts_interp['time'].append(tt)
 
                 # for each variable in that filename
@@ -406,7 +407,7 @@ class Ocean():
             # Reshape the data
             if (v!='elev') and ('_nu' not in file['filename']):
                 ts_interp[v]=ts_interp[v].reshape([
-                    len(dti),int(self.simulation.nobn),int(self.simulation.nvrt)])
+                    len(dti),int(self.simulation.nobn[0]),int(self.simulation.nvrt)])
             elif '_nu' in file['filename']:
                 ts_interp[v]=ts_interp[v].reshape([
                     len(dti),len(bind),int(self.simulation.nvrt)])
@@ -510,7 +511,11 @@ class Ocean():
         # Load hycom files to get dimensions
         # TO-DO: This command won't work well at HYCOM version breaks, fix later with loop
         print('Loading HYCOM data...')
-        self.ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=self._drop_excess_coords)
+        try:
+            self.ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=self._drop_excess_coords)
+        except:
+            self.ds = self._read_broken_hycoms(hycom_files, True)
+
         # Filter any bad data
         self.ds = self.clip_hycom_extremes(self.ds)
 
@@ -687,7 +692,7 @@ class Ocean():
         fdata=fft(data,axis=0)
 
         #design filter
-        N=ds[0];
+        N=ds[0]
         filt=np.ones(N)
         k=int(np.floor(cutoff_f*N*delta_t))
         filt[k]=0.715
@@ -705,6 +710,56 @@ class Ocean():
         #lp results
         lfdata=np.real(ifft(fdata,axis=0))+mdata
         return lfdata
+    
+    def _read_broken_hycoms(self, hycom_files, delete_bad = True):
+        """
+        Load HYCOM files sequentially.
+        Only to be used as a back-up if open_mfdataset fails
+        Inputs:
+            hycom_files : (list) hycom_file paths
+            delete_bad : (bool) if true will remove bad hycom from disk
+        """
+        print('WARNING: Some issue with loading hycom files, will try sequential loading')
+        
+        good_ds = None
+        for f in sorted(hycom_files):
+            try:
+                with xr.open_dataset(f) as ds_raw:
+                    ds_i = self._drop_excess_coords(ds_raw)
+                
+                tdim = [d for d in ds_i.dims][["time" in d.lower() for d in ds_i.dims].index(True)]
+                
+                out_of_range = bool(np.any([
+                    pd.to_datetime(ds_i[tdim].values.min(), utc = True) < self.simulation.time_start - pd.to_timedelta('3 days'),
+                    pd.to_datetime(ds_i[tdim].values.max(), utc = True) > self.simulation.time_end + pd.to_timedelta('3 days')
+                ]))
+
+                if out_of_range:
+                    raise ValueError("File date range is out of sim window")
+                
+                if good_ds is None:
+                    good_ds = ds_i
+                    continue
+
+                good_ds = xr.combine_by_coords([good_ds, ds_i],
+                                            compat = 'no_conflicts',
+                                            data_vars='minimal',
+                                            combine_attrs='drop_conflicts'
+                                            )
+            except Exception as e:
+                print(f"Bad hycom file for {f}: {e}")
+                if delete_bad:
+                    try:
+                        os.remove(f)
+                        print('Deleted file...')
+                    except:
+                        print('unable to delete file...')
+
+        if good_ds is None:
+            raise RuntimeError('No HYCOM files were able to be read')
+        return good_ds
+
+
 
 class Meteorology():
     """
@@ -1621,7 +1676,7 @@ class Fluvial():
         )
         for file_path in files:
             dfs.append(pd.read_csv(file_path, index_col='datetime',
-                       parse_dates=True, infer_datetime_format=True))
+                       parse_dates=True))
         # Combine all files into one DataFrame
         df = pd.concat(dfs, axis=1)
         
@@ -1750,7 +1805,7 @@ class Fluvial():
         file = glob.glob(os.path.join(
             self.simulation._parentdir,'data','NWM','*flow*.csv'))[0]
         df = pd.read_csv(file, index_col='datetime',
-                         parse_dates=True, infer_datetime_format=True)
+                         parse_dates=True)
 
         # Loop through inflows
         for inflow in self.simulation.inflow_settings:
