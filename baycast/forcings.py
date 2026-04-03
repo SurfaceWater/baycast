@@ -359,13 +359,16 @@ class Ocean():
 
         # for each time
         for target_time in dti.index:
-            try:
-                # Find the time index in the HYCOM data
-                tt = int(np.abs(hycom_times - target_time).total_seconds().argmin())
-                ts_interp['time'].append(tt)
+            # Find the time index in the HYCOM data
+            tt = int(np.abs(hycom_times - target_time).total_seconds().argmin())
+            # local compute
+            local = []
+            ok = True
+            err = None
 
-                # for each variable in that filename
-                for sk,var_h in enumerate(vars_h):
+            # for each variable in that filename
+            for sk,var_h in enumerate(vars_h):
+                try:
                     # Grab data for that time
                     cv = np.array(self.ds[var_h][tt])
                     if vars_s[sk]=='elev':
@@ -377,12 +380,17 @@ class Ocean():
                         bc_t = self.interp_between_grids(
                             cv,sx,lxi,sy,lyi,sz,lzi)
                         # Note that lzi variable is different for nu and th files
-                    # Save interpolated layer
-                    ts_interp[vars_s[sk]].append(bc_t)
-            except:
-                # Time must not be available in HYCOM results
-                print('Time %s not found in HYCOM files, will try interpolating' % target_time)
-                pass
+                    local.append(bc_t)
+                except Exception as e:
+                    ok = False
+                    err = e
+                    break
+            if not ok:
+                print(f"HYCOM interp failed at {target_time} (tt={tt}, hycom={hycom_times[tt]}): {err}")
+                continue
+            ts_interp['time'].append(tt)
+            for sk, vname in enumerate(vars_s):
+                ts_interp[vname].append(local[sk])
 
         # Convert all variables to arrays
         for v in ts_interp.keys():
