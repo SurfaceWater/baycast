@@ -1824,7 +1824,7 @@ class Fluvial():
             # Loop through all associated streams 
             for n, stream_ID in enumerate(inflow['nwm_IDs']):
                 # Enforce max allowed forecast
-                df[stream_ID].clip(0, inflow['nwm_max'], inplace=True)
+                df[stream_ID] = df[stream_ID].clip(lower = 0, upper = inflow['nwm_max'])
                 if n==0:
                     flow_forecast = df[stream_ID]
                 elif n>0:

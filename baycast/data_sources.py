@@ -94,7 +94,7 @@ class DataSource():
         dti = pd.date_range(start=begin_date, end=end_date, freq=freq)
         # Create dataframe with datetime index
         df = pd.DataFrame({'datetime': dti})
-        df.set_index('datetime', inplace=True)
+        df = df.set_index('datetime')
         return df
 
     @staticmethod
@@ -280,15 +280,15 @@ class _NOAA(DataSource):
                     # Resample to consistent 6-min intervals to interpolate
                     station_waterlevels = fillgaps.join(station_waterlevels)
                     # Fill up to 6 hours of NaNs using interpolation:
-                    station_waterlevels.interpolate(
-                        'time', limit=60, limit_area='inside', inplace=True)
+                    station_waterlevels = station_waterlevels.interpolate(
+                        'time', limit=60, limit_area='inside')
                 # Save into combined dataframe at actual desired temporal resolution
-                station_waterlevels.dropna(subset=ID, inplace=True)
+                station_waterlevels = station_waterlevels.dropna(subset=ID)
                 try:
                     waterlevels = waterlevels.join(station_waterlevels)
                 except ValueError:
                     # If column already exists, just try to fill NaNs
-                    waterlevels[ID].fillna(station_waterlevels[ID], inplace=True)
+                    waterlevels[ID] = waterlevels[ID].fillna(station_waterlevels[ID])
                 
                 # Check whether we have gotten sufficient data
                 nan_fraction = float(waterlevels.isna().sum()[ID]) / len(waterlevels)
@@ -543,8 +543,8 @@ class _NOAA(DataSource):
                 continue
 
         # Drop time slices with just NaNs
-        currents_u.dropna(how='all', inplace=True)
-        currents_v.dropna(how='all', inplace=True)
+        currents_u = currents_u.dropna(how='all')
+        currents_v = currents_v.dropna(how='all')
 
         # For each time-step, find mean, min, max, save to currents
         var_u = currents_u.var(axis=1)
