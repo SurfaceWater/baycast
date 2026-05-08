@@ -1946,7 +1946,7 @@ class Hotstart():
         hycom_files = [f for f in hycom_files if Ocean.hycom_file_date(f) >= begin_date and Ocean.hycom_file_date(f) <= end_date]
 
         # Load hycom files to get dimensions
-        ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=sim.ocean._drop_excess_coords)
+        ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=self._drop_excess_coords)
         # Filter any bad data
         ds = Ocean.clip_hycom_extremes(ds)
 
