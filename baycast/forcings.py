@@ -1921,8 +1921,7 @@ class Hotstart():
     def generate(self):
         """
         Function creates an initialization file used to "hot start" tracers
-        in the model. Currently interpolates from HYCOM, but will need to add
-        the ability to directly use outputs from previous runs.
+        in the model. Currently interpolates from HYCOM
         
         Inputs:
             None, but relies on the existence of up-to-date HYCOM data in the
@@ -1947,7 +1946,7 @@ class Hotstart():
         hycom_files = [f for f in hycom_files if Ocean.hycom_file_date(f) >= begin_date and Ocean.hycom_file_date(f) <= end_date]
 
         # Load hycom files to get dimensions
-        ds = xr.open_mfdataset(hycom_files)
+        ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=sim.ocean._drop_excess_coords)
         # Filter any bad data
         ds = Ocean.clip_hycom_extremes(ds)
 
