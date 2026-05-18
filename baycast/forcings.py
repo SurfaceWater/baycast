@@ -400,13 +400,27 @@ class Ocean():
         # Convert times to epoch
         ts_interp['time'] = DataSource._to_float(
             hycom_times[ts_interp['time']], dti.index[0])
+        
+        # Remove duplicate times if they exist 
+        t = ts_interp['time']
+        _, unique_idx = np.unique(t, return_index=True)
+
+        # preserve order
+        unique_idx = np.sort(unique_idx)
+
+        ts_interp['time'] = t[unique_idx]
+        for v in vars_s:
+            ts_interp[v] = ts_interp[v][unique_idx]
 
         # Interp in time if any data was missing
         if len(ts_interp['time'])!=len(dti):
             eval_time = DataSource._to_float(dti.index,dti.index[0])
             for v in vars_s:
                 ts_interp[v] = scipy.interpolate.interp1d(
-                    ts_interp['time'], ts_interp[v], axis=0)(eval_time)
+                    ts_interp['time'], ts_interp[v], axis=0,
+                    bounds_error=False,
+                    fill_value=(ts_interp[v][0], ts_interp[v][-1,])
+                    )(eval_time)
             ts_interp['time'] = eval_time
 
         for v in vars_s:
@@ -877,6 +891,48 @@ class Meteorology():
         Batch function for finding downloaded NARR data and reformatting it to SCHISM expectations
         """
         self._update_priority()
+
+        # run to check all files in batch:
+        NARR_dir = os.path.join(self.simulation._parentdir,'data','NARR')
+        required_vars = {
+            'uwind', 'vwind', 'prmsl', 'stmp', 'spfh',
+            'dswrf', 'dlwrf', 'prate'
+        }
+
+        fname_re = re.compile(
+            r"NARR_(?P<var>\w+)_(?P<start>\d{8})_(?P<end>\d{8})\.nc"
+        )
+        
+        groups = {}   # {(start, end): {var: filename}}
+
+        for fname in glob.glob(os.path.join(NARR_dir, "NARR_*.nc")):
+            base = os.path.basename(fname)
+            m = fname_re.match(base)
+            if not m:
+                continue
+
+            var   = m.group("var")
+            start = m.group("start")
+            end   = m.group("end")
+
+            key = (start, end)
+            if key not in groups:
+                groups[key] = {}
+
+            groups[key][var] = fname
+
+        #sanity check:
+        for (start, end), block in groups.items():
+            missing = required_vars - set(block.keys())
+            if missing:
+                raise RuntimeError(
+                    f"Missing forcing variables for {start}-{end}: {sorted(missing)}"
+                )
+            
+
+        group_windows = sorted(groups.keys())
+        self.narrfiles = {var: [groups[gw][var] for gw in group_windows] for var in groups[group_windows[0]].keys()}
+    
         # Reformat files to SCHISM expectations
         self._reformat_air_narr()
         self._reformat_prc_narr()
@@ -1143,21 +1199,17 @@ class Meteorology():
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "air" file, containing wind velocity, pressure, and temperature.
         """
-        files_uwind = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_uwind*.nc'))
-        files_vwind = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_vwind*.nc'))
-        files_prmsl = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_prmsl*.nc'))
-        files_stmp = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_stmp*.nc'))
-        files_spfh = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_spfh*.nc'))
 
         basename = 'sflux_air_{pri}.000{n}.nc'
         filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
 
-        for n in range(len(files_uwind)):
-            met_uwind = xr.open_dataset(files_uwind[n])
-            met_vwind = xr.open_dataset(files_vwind[n])
-            met_prmsl = xr.open_dataset(files_prmsl[n])
-            met_stmp = xr.open_dataset(files_stmp[n])
-            met_spfh = xr.open_dataset(files_spfh[n])
+        for n in range(len(self.narrfiles['uwind'])):
+
+            met_uwind = xr.open_dataset(self.narrfiles['uwind'][n])
+            met_vwind = xr.open_dataset(self.narrfiles['vwind'][n])
+            met_prmsl = xr.open_dataset(self.narrfiles['prmsl'][n])
+            met_stmp = xr.open_dataset(self.narrfiles['stmp'][n])
+            met_spfh = xr.open_dataset(self.narrfiles['spfh'][n])
 
             met_air = xr.Dataset(
                 coords={
@@ -1273,13 +1325,11 @@ class Meteorology():
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "prc" files, containing precipitation flux.
         """
-        files_prate = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_prate*.nc'))
-
         basename = 'sflux_prc_{pri}.000{n}.nc'
         filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
 
-        for n in range(len(files_prate)):
-            met = xr.open_dataset(files_prate[n])
+        for n in range(len(self.narrfiles['prate'])):
+            met = xr.open_dataset(self.narrfiles['prate'][n])
 
             met_prc = xr.Dataset(
                 coords={
@@ -1358,9 +1408,9 @@ class Meteorology():
         basename = 'sflux_rad_{pri}.000{n}.nc'
         filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
 
-        for n in range(len(files_dlwrf)):
-            met_dlwrf = xr.open_dataset(files_dlwrf[n])
-            met_dswrf = xr.open_dataset(files_dswrf[n])
+        for n in range(len(self.narrfiles['dlwrf'])):
+            met_dlwrf = xr.open_dataset(self.narrfiles['dlwrf'][n])
+            met_dswrf = xr.open_dataset(self.narrfiles['dswrf'][n])
 
             met_rad = xr.Dataset(
                 coords={
