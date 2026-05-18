@@ -7,6 +7,7 @@ import os
 import numpy as np
 import pandas as pd
 import xarray as xr
+import re
 import scipy
 import glob
 import shutil
@@ -536,7 +537,8 @@ class Ocean():
     def _drop_excess_coords(ds):
         """Preprocessing function for loading HYCOM data"""
         try:
-            ds = ds.drop_vars(['time_run','time1_run','time2_run','time3_run','time4_run'], errors='ignore')
+            vars_to_drop = [v for v in ds.variables if re.match(r"time\d*_run", v)]
+            ds = ds.drop_vars(vars_to_drop, errors="ignore")
         except:
             pass
         return ds
