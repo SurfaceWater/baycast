@@ -1537,9 +1537,14 @@ class Fluvial():
         # Build sinks from analytic expressions
         sinks = self.build_sinks()
 
+        # build salinity to include 0s OR preset salinity values
+        salinity = np.zeros(temps.shape)
+        for i, inflow in enumerate(self.simulation.inflow_settings):
+            if 'salinity' in inflow:
+                salinity[:, i] = inflow['salinity']
+
         # Reshape temps to add salinity=0 everywhere
-        msource = np.c_[temps.to_numpy(), np.zeros(temps.shape)].reshape(
-            len(temps),2,len(self.simulation.inflow_settings))
+        msource = np.stack([temps.to_numpy(), salinity], axis =1)
 
         # Locate the element index nearest to the inflow
         coords = [[i['lon'], i['lat']] for i in self.simulation.inflow_settings]
