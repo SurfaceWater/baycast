@@ -118,7 +118,7 @@ class Tides():
             nodal (list) : Computed tide nodal factors
             tear (list) : Earth equilibrium argument (in degrees)
         """
-        tdir = os.path.join(self.simulation._parentdir,'data','FES2014','calculate_nodal')
+        tdir = os.path.join(self.simulation._datadir,'FES2014','calculate_nodal')
         ndays = (self.simulation.time_end - self.simulation.time_start).days
 
         # compile the code
@@ -158,7 +158,7 @@ class Tides():
             amp (list) : Amplitude constants for each tide species
             freq (list) : Angular frequency of each tide species
         """
-        tc = np.load(os.path.join(self.simulation._parentdir,'data','FES2014','tide_fac_const.npz'))
+        tc = np.load(os.path.join(self.simulation._datadir,'FES2014','tide_fac_const.npz'))
 
         amp = []
         freq = []
@@ -180,7 +180,7 @@ class Tides():
             ap (np.ndarray) : Interpolated amplitude and phase
         """
         # Location of FES source files
-        fes = os.path.join(self.simulation._parentdir,'data','FES2014')
+        fes = os.path.join(self.simulation._datadir,'FES2014')
 
         # Get bundary lon&lat
         nobn = self.simulation.nobn[ibnd-1]
@@ -520,7 +520,7 @@ class Ocean():
         """
         from concurrent.futures import ThreadPoolExecutor
 
-        hdir = os.path.join(self.simulation._parentdir,'data','HYCOM','*.nc')
+        hdir = os.path.join(self.simulation._datadir,'HYCOM','*.nc')
         hycom_files = glob.glob(hdir)
         hycom_files = [h for h in hycom_files if '_r' not in h]
 
@@ -827,7 +827,7 @@ class Meteorology():
             self.reformat_narr()
         except:
             pass
-        files = glob.glob(os.path.join(self.simulation._parentdir,'data','*','sflux*.nc'))
+        files = glob.glob(os.path.join(self.simulation._datadir,'*','sflux*.nc'))
         for src in files:
             shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
         return
@@ -837,8 +837,8 @@ class Meteorology():
         Function checks data directory to make sure source priority is up-to-date
         """
         self.met_priority = {'GFS':1,'NAM':1,'NARR':1}
-        ncep_files = '-'.join(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','*met*.nc')))
-        narr_files = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','*met*.nc'))
+        ncep_files = '-'.join(glob.glob(os.path.join(self.simulation._datadir,'NCEP','*met*.nc')))
+        narr_files = glob.glob(os.path.join(self.simulation._datadir,'NARR','*met*.nc'))
         if any([s in ncep_files for s in ['GFS','NAM']]) and (len(narr_files)>0):
             self.met_priority['NARR'] = 2
         elif (len(narr_files)==0) and all([s in ncep_files for s in ['GFS','NAM']]):
@@ -850,7 +850,7 @@ class Meteorology():
         Batch function for finding downloaded GFS/GDAS/NAM data and reformatting it to SCHISM expectations
         """
         self._update_priority()
-        filenames_raw = sorted(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP',source+'_met*.nc')))
+        filenames_raw = sorted(glob.glob(os.path.join(self.simulation._datadir,'NCEP',source+'_met*.nc')))
         for n, filename_raw in enumerate(filenames_raw):
             # Open file and reformat variables
             met = xr.open_dataset(filename_raw)
@@ -863,7 +863,7 @@ class Meteorology():
 
             # Define filename
             basename = 'sflux_{type}_{pri}.{n}.nc'
-            filename = os.path.join(self.simulation._parentdir,'data','NCEP',basename)
+            filename = os.path.join(self.simulation._datadir,'NCEP',basename)
 
             # Reformat files to SCHISM expectations
             try:
@@ -893,7 +893,7 @@ class Meteorology():
         self._update_priority()
 
         # run to check all files in batch:
-        NARR_dir = os.path.join(self.simulation._parentdir,'data','NARR')
+        NARR_dir = os.path.join(self.simulation._datadir,'NARR')
         required_vars = {
             'uwind', 'vwind', 'prmsl', 'stmp', 'spfh',
             'dswrf', 'dlwrf', 'prate'
@@ -1201,7 +1201,7 @@ class Meteorology():
         """
 
         basename = 'sflux_air_{pri}.000{n}.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
+        filename = os.path.join(self.simulation._datadir,'NARR',basename)
 
         for n in range(len(self.narrfiles['uwind'])):
 
@@ -1326,7 +1326,7 @@ class Meteorology():
         This function handles the "prc" files, containing precipitation flux.
         """
         basename = 'sflux_prc_{pri}.000{n}.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
+        filename = os.path.join(self.simulation._datadir,'NARR',basename)
 
         for n in range(len(self.narrfiles['prate'])):
             met = xr.open_dataset(self.narrfiles['prate'][n])
@@ -1402,11 +1402,11 @@ class Meteorology():
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "rad" file, containing downward radiation.
         """
-        files_dlwrf = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_dlwrf*.nc'))
-        files_dswrf = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_dswrf*.nc'))
+        files_dlwrf = glob.glob(os.path.join(self.simulation._datadir,'NARR','NARR_dlwrf*.nc'))
+        files_dswrf = glob.glob(os.path.join(self.simulation._datadir,'NARR','NARR_dswrf*.nc'))
 
         basename = 'sflux_rad_{pri}.000{n}.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
+        filename = os.path.join(self.simulation._datadir,'NARR',basename)
 
         for n in range(len(self.narrfiles['dlwrf'])):
             met_dlwrf = xr.open_dataset(self.narrfiles['dlwrf'][n])
@@ -1737,7 +1737,7 @@ class Fluvial():
         dfs = []
         # Use glob to find all files with 'flow' in the filename
         files = glob.glob(os.path.join(
-            self.simulation._parentdir,'data','OBS','*%s*.csv' % keyword)
+            self.simulation._datadir,'OBS','*%s*.csv' % keyword)
         )
         for file_path in files:
             dfs.append(pd.read_csv(file_path, index_col='datetime',
@@ -1868,7 +1868,7 @@ class Fluvial():
         """
         dfs = []
         file = glob.glob(os.path.join(
-            self.simulation._parentdir,'data','NWM','*flow*.csv'))[0]
+            self.simulation._datadir,'NWM','*flow*.csv'))[0]
         df = pd.read_csv(file, index_col='datetime',
                          parse_dates=True)
 
@@ -1916,8 +1916,7 @@ class Fluvial():
             is saved as an attribute of this Fluvial object.
         """
         # Load monthly data
-        avg_monthly = pd.read_csv(os.path.join(self.simulation._parentdir,
-            'data','avg_monthly_%s.csv' % keyword), index_col=0)
+        avg_monthly = pd.read_csv(os.path.join(self.simulation._datadir,'avg_monthly_%s.csv' % keyword), index_col=0)
         # Expand monthly dataframe into daily
         expanded_monthly = DataSource._initialize_datetime_df(
             self.simulation.time_start - pd.to_timedelta('15 days'),
@@ -1991,7 +1990,7 @@ class Hotstart():
         vars_hycom = ['water_temp','salinity']
         vars_schism = ['temp','salt']
 
-        hdir = os.path.join(self.simulation._parentdir,'data','HYCOM','*.nc')
+        hdir = os.path.join(self.simulation._datadir,'HYCOM','*.nc')
         hycom_files = glob.glob(hdir)
         hycom_files = [h for h in hycom_files if '_r' not in h]
 

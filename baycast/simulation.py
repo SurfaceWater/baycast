@@ -108,6 +108,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.outflow_settings = config.outflow_settings
         self.verbose = config.verbose
         self._parentdir = config._parentdir
+        self._datadir = config._datadir
         self._simdir = config._simdir
         self.hotstart_from_HYCOM = config.hotstart_from_HYCOM
         self.use_hotbase = config.use_hotbase

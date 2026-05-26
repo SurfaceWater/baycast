@@ -97,12 +97,19 @@ class IO_GEOM():
         """
         Helper function to empty the data directories of old data
         """
+        # temporary safety moment
+        default_dir = os.path.join(self._parentdir, 'data')
+        if default_dir != self._datadir:
+            print('Unable to clear forcings if _parentdir != _datadir -- this is a safety step that I made to prevent accidentally deleting data elsewhere')
+            print('If you saw that warning, you might be up to something strange! Continuing without deleting forcings')
+            return
+        
         # Delete forcings
         forcing_files = []
-        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','OBS','*.csv')))
-        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','NCEP','*.nc')))
-        forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','NARR','*.nc')))
-        # forcing_files.extend(glob.glob(os.path.join(self._parentdir,'data','HYCOM','*.nc')))
+        forcing_files.extend(glob.glob(os.path.join(self._datadir,'OBS','*.csv')))
+        forcing_files.extend(glob.glob(os.path.join(self._datadir,'NCEP','*.nc')))
+        forcing_files.extend(glob.glob(os.path.join(self._datadir,'NARR','*.nc')))
+        # forcing_files.extend(glob.glob(os.path.join(self._datadir, 'HYCOM','*.nc')))
         
         # Find each file and try removing it
         for f in forcing_files:

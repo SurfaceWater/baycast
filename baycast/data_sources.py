@@ -187,7 +187,7 @@ class _NOAA(DataSource):
         lat, lon = st.lat_lon['lat'], st.lat_lon['lon']
         sensor_depth = np.nan # initialize
         
-        df = pd.read_csv(os.path.join(config._parentdir,'data','currents_angles.csv'))
+        df = pd.read_csv(os.path.join(config._parentdir,'currents_angles.csv'))
         try:
             df = df[df['ID']==ID]
             if df['orientation'].values[0] == 'side':
@@ -302,7 +302,7 @@ class _NOAA(DataSource):
             # Save to data folder
             basename = 'NOAA_wse_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._datadir,'OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 waterlevels.to_csv(filename, index_label='datetime')
             else:
@@ -375,7 +375,7 @@ class _NOAA(DataSource):
             # Save to data folder
             basename = 'NOAA_pred_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._datadir,'OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 tidepred.to_csv(filename, index_label='datetime')
             else:
@@ -449,7 +449,7 @@ class _NOAA(DataSource):
             # Save to data folder
             basename = 'NOAA_wind_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._datadir,'OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 winds.to_csv(filename, index_label='datetime')
             else:
@@ -572,7 +572,7 @@ class _NOAA(DataSource):
             # Save to data folder
             basename = 'NOAA_cur_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._datadir,'OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 currents.to_csv(filename, index_label='datetime')
             else:
@@ -646,7 +646,7 @@ class _NOAA(DataSource):
             # Save to data folder
             basename = 'NOAA_temp_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._datadir,'OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 temps.to_csv(filename, index_label='datetime')
             else:
@@ -844,7 +844,7 @@ class _USGS(DataSource):
             # Save to data folder
             basename = 'USGS_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._datadir,'OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 flows.to_csv(filename, index_label='datetime')
             else:
@@ -924,7 +924,7 @@ class _USGS(DataSource):
             # Save to data folder
             basename = 'USGS_wse_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._datadir,'OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 waterlevels.to_csv(filename, index_label='datetime')
             else:
@@ -996,7 +996,7 @@ class _USGS(DataSource):
             # Save to data folder
             basename = 'USGS_temp_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._datadir,'OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 temps.to_csv(filename, index_label='datetime')
             else:
@@ -1145,7 +1145,7 @@ class _IBWC(DataSource):
             # Save to data folder
             basename = 'IBWC_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                 end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._datadir,'OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 flows.to_csv(filename, index_label='datetime')
             else:
@@ -1222,7 +1222,7 @@ class _NAM(DataSource):
             sflux_rad_1.*.nc (NetCDF) : Saves a SCHISM-formatted NetCDF file
                 containing downward shortwave and longwave radiation.
         """
-        filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP','NAM_met_r.nc')
+        filename_raw = os.path.join(self.simulation._datadir,'NCEP','NAM_met_r.nc')
         for idx in range(len(self.servers)):
             try:
                 # Download file from THREDDS
@@ -1243,7 +1243,7 @@ class _NAM(DataSource):
             first = xrds[time_name][0].dt.strftime('%Y%m%d').values
             last = xrds[time_name][-1].dt.strftime('%Y%m%d').values
             basename = 'NAM_met_%s_%s.nc' % (first, last)
-            filename = os.path.join(self.simulation._parentdir,'data','NCEP',basename)
+            filename = os.path.join(self.simulation._datadir,'NCEP',basename)
             xrds.to_netcdf(filename)
         os.remove(filename_raw)
 
@@ -1352,7 +1352,7 @@ class _GFS(DataSource):
         last = (self.simulation.time_now + pd.to_timedelta('16 days')).normalize()
 
         basename_raw = 'GFS_met_%s_%s_r.nc' % (first.strftime('%Y%m%d'), last.strftime('%Y%m%d'))
-        filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP',basename_raw)
+        filename_raw = os.path.join(self.simulation._datadir,'NCEP',basename_raw)
 
         for i in range(config.download_attempts):
             try:
@@ -1392,7 +1392,7 @@ class _GFS(DataSource):
             executor.map(self._get_var, self.var_names.keys())
 
         # Merge individual variable files
-        files = glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','GFS_*_*_*.nc'))
+        files = glob.glob(os.path.join(self.simulation._datadir,'NCEP','GFS_*_*_*.nc'))
         with xr.open_mfdataset(files, data_vars='minimal', decode_cf=False, compat='override') as xrds:
             filename_merged = files[0].replace(files[0].split('_')[-3],'met')
             xrds.to_netcdf(filename_merged)
@@ -1416,7 +1416,7 @@ class _GFS(DataSource):
 
         for dt in dti.index:
             basename_raw = 'GFS_%s_%s.nc' % (variable, dt.strftime('%Y%m%df%H'))
-            filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP',basename_raw)
+            filename_raw = os.path.join(self.simulation._datadir,'NCEP',basename_raw)
             for i in range(config.download_attempts):
                 try:
                     # Download file from THREDDS
@@ -1437,13 +1437,13 @@ class _GFS(DataSource):
                 xrds = xrds.rename({self.var_names[variable]: variable})
                 basename_merged = 'GFS_%s_%s_%s.nc' % (variable, dti.index[0].strftime('%Y%m%d'),
                                                        dti.index[-1].strftime('%Y%m%d'))
-                filename_merged = os.path.join(self.simulation._parentdir,'data','NCEP',basename_merged)
+                filename_merged = os.path.join(self.simulation._datadir,'NCEP',basename_merged)
                 xrds.to_netcdf(filename_merged)
         else:
             with xr.open_mfdataset(files, data_vars='minimal', preprocess=self._rename_rad) as xrds:
                 basename_merged = 'GFS_%s_%s_%s.nc' % (variable, dti.index[0].strftime('%Y%m%d'),
                                                        dti.index[-1].strftime('%Y%m%d'))
-                filename_merged = os.path.join(self.simulation._parentdir,'data','NCEP',basename_merged)
+                filename_merged = os.path.join(self.simulation._datadir,'NCEP',basename_merged)
                 xrds.to_netcdf(filename_merged)
         [os.remove(f) for f in files] # Delete individual files
         return
@@ -1568,7 +1568,7 @@ class _GDAS(DataSource):
 
         for dt in dti.index:
             basename_raw = 'GDAS_met_%s_r.nc' % dt.strftime('%Y%m%df%H')
-            filename_raw = os.path.join(self.simulation._parentdir,'data','NCEP',basename_raw)
+            filename_raw = os.path.join(self.simulation._datadir,'NCEP',basename_raw)
             for i in range(3):
                 try:
                     # Download file from THREDDS
@@ -1596,7 +1596,7 @@ class _GDAS(DataSource):
         with xr.open_mfdataset(files, data_vars='minimal') as xrds:
             basename_merged = 'GDAS_met_%s_%s.nc' % (dti.index[0].strftime('%Y%m%d'),
                                                      dti.index[-1].strftime('%Y%m%d'))
-            filename_merged = os.path.join(self.simulation._parentdir,'data','NCEP',basename_merged)
+            filename_merged = os.path.join(self.simulation._datadir,'NCEP',basename_merged)
             xrds.to_netcdf(filename_merged)
         [os.remove(f) for f in files] # Delete individual files
 
@@ -1710,7 +1710,7 @@ class _NARR(DataSource):
                 containing downward shortwave and longwave radiation.
         """
         basename_raw = 'NARR_{var}_{first}_{last}.nc'
-        filename_raw = os.path.join(self.simulation._parentdir,'data','NARR',basename_raw)
+        filename_raw = os.path.join(self.simulation._datadir,'NARR',basename_raw)
 
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_start #- pd.Timedelta('1 day')
@@ -1886,7 +1886,7 @@ class _HYCOM(DataSource):
                 variable (wse, u, v, temp, salinity) for each day of the simulation
         """
         basename_raw = 'HYCOM_{var}_{date}_r.nc'
-        filename_raw = os.path.join(self.simulation._parentdir,'data','HYCOM',basename_raw)
+        filename_raw = os.path.join(self.simulation._datadir,'HYCOM',basename_raw)
 
         # Figure out date range for which we want data, add 1-day buffer
         begin_date = self.simulation.time_start - pd.Timedelta('1 day')
@@ -2066,7 +2066,7 @@ class _NWM(DataSource):
             # Save to data folder
             basename = 'NWM_flow_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','NWM',basename)
+            filename = os.path.join(self.simulation._datadir,'NWM',basename)
             if overwrite is True or not os.path.exists(filename):
                 flows_daily.to_csv(filename, index_label='datetime')
             else:
@@ -2286,7 +2286,7 @@ class _WDFT(DataSource):
             # Save to data folder
             basename = 'WDFT_sal_%s_%s.csv' % (begin_date.strftime('%Y%m%d'),
                                                end_date.strftime('%Y%m%d'))
-            filename = os.path.join(self.simulation._parentdir,'data','OBS',basename)
+            filename = os.path.join(self.simulation._datadir,'OBS',basename)
             if overwrite is True or not os.path.exists(filename):
                 salinity.to_csv(filename, index_label='datetime')
             else:

@@ -8,6 +8,7 @@ import numpy as np
 # Miscellaneous
 #---------------------------------------
 _parentdir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+_datadir = os.path.join(_parentdir, 'data')
 _simdir = os.path.join(_parentdir,'run270e')
 model_version = '1.3.1'
 verbose = False
