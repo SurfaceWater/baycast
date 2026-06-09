@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-Script houses the base FixedWidth class for txblend formatting
+Script houses the base IO_GEOM class for schism formatting and legacy BAYCAST tools
 """
 import os
 import glob

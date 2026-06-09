@@ -14,6 +14,7 @@ from . import config
 from .formatting import IO_GEOM
 from .visualization import Visualization
 from .validation import Validation, Stats 
+from .modification import SimModify
 from .data_sources import (
     DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR, IBWC, GDAS, NAM, NWM
 )
@@ -21,7 +22,7 @@ from . import forcings
 import subprocess
 
 
-class Simulation(IO_GEOM, Visualization, Validation):
+class Simulation(IO_GEOM, Visualization, Validation, SimModify):
     """
     Parent class for TEXAS BAYCAST simulations in all bays
     """
@@ -128,6 +129,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         IO_GEOM.__init__(self)
         Visualization.__init__(self)
         Validation.__init__(self)
+        SimModify.__init__(self)
 
         # Initialize forcings
         self.tides = forcings.Tides(self)
