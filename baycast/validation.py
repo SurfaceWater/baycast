@@ -202,7 +202,7 @@ class Validation():
                     # Only keep ID of sensor with highest xcov:
                     best = self.stats.df.loc[codes,'peak_xcov'].idxmax()
                     drop_codes = [code for code in codes if code != best]
-                    self.stats.df.drop(drop_codes, inplace=True) # Delete non-best
+                    self.stats.df = self.stats.df.drop(drop_codes)
                 else:
                     best = codes[0] # Need 'best' assigned to something for later
 
@@ -527,8 +527,8 @@ class Stats():
             freq='1 min').tz_localize(None)
         # Populate blank dataframe with model data and interpolate
         modeled_filt = fillgaps.join(modeled_data)
-        modeled_filt.interpolate('time', limit=60,
-            limit_area='inside', inplace=True)
+        modeled_filt = modeled_filt.interpolate('time', limit=60,
+            limit_area='inside')
         # Combine into one dataframe at matching time indices
         obs_vs_mod = obs_vs_mod.join(modeled_filt.rename(columns={ID:'mod'}))
         obs_vs_mod = obs_vs_mod[['obs','mod']]

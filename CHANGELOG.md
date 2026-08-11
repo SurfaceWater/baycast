@@ -1,3 +1,21 @@
+# Version 1.3.1
+Several minor updates
+
+### Minor Changes:
+- removed pandas inplace syntax for modern version
+- added new shapiro filter directly from Jiabi Du
+- generalized forcing for meteorology and HYCOM handling
+- Added ability to have non-freshwater inputs, specifically for Barney Reservoir Return Flow
+    - this was added a permenant flow update
+- Added ability to modify config in single runs without modifying the config list for scenario applications
+
+
+### Bug Fixes:
+- expanded logic for HYCOM preprocessing in forcings set ups
+
+### Update Author
+- Dr. Alex Barth
+
 # Version 1.3.0
 Major update!
 

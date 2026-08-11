@@ -8,8 +8,9 @@ import numpy as np
 # Miscellaneous
 #---------------------------------------
 _parentdir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+_datadir = os.path.join(_parentdir, 'data')
 _simdir = os.path.join(_parentdir,'run270e')
-model_version = '1.3.0'
+model_version = '1.3.1'
 verbose = False
 schism_exe = 'pschism_Ferrari_EVAP_VL.cad100e5' # Compiled executable name for schism
 num_partitions = 50 # Number of partitions for parallel run
@@ -597,7 +598,8 @@ inflow_settings = [
     'lat':27.627186,
     'lon':-97.347037,
     'ratio':1,
-    'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #8826"
+    'notes':"Equation based on diversion/return data from 2015-2023 for NPDES #8826",
+    'salinity': 30, #patch fix by AB in v.1.3.1
     },{
     'name':"Petronila Creek",
     'type':'gage',

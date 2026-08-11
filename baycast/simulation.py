@@ -9,10 +9,12 @@ import xarray as xr
 import pandas as pd
 import matplotlib.pyplot as plt
 import scipy
+import glob
 from . import config
 from .formatting import IO_GEOM
 from .visualization import Visualization
 from .validation import Validation, Stats 
+from .modification import SimModify
 from .data_sources import (
     DataSource, NOAA, USGS, WDFT, HYCOM, GFS, NARR, IBWC, GDAS, NAM, NWM
 )
@@ -20,7 +22,7 @@ from . import forcings
 import subprocess
 
 
-class Simulation(IO_GEOM, Visualization, Validation):
+class Simulation(IO_GEOM, Visualization, Validation, SimModify):
     """
     Parent class for TEXAS BAYCAST simulations in all bays
     """
@@ -107,6 +109,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         self.outflow_settings = config.outflow_settings
         self.verbose = config.verbose
         self._parentdir = config._parentdir
+        self._datadir = config._datadir
         self._simdir = config._simdir
         self.hotstart_from_HYCOM = config.hotstart_from_HYCOM
         self.use_hotbase = config.use_hotbase
@@ -126,6 +129,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         IO_GEOM.__init__(self)
         Visualization.__init__(self)
         Validation.__init__(self)
+        SimModify.__init__(self)
 
         # Initialize forcings
         self.tides = forcings.Tides(self)
@@ -200,6 +204,68 @@ class Simulation(IO_GEOM, Visualization, Validation):
             print('Simulation will run from %s to %s UTC. Simulation mode is %s.' % \
                   (self.time_start, self.time_end, self.simulation_mode))
         return
+    
+    def _check_coverage(self):
+        
+        #check source
+        source_fname = os.path.join(self._simdir, "source.nc")
+        ds_source = xr.open_dataset(source_fname)
+        source_date_cov =  {
+            'start': pd.to_datetime([ds_source.time_msource.values.min(), ds_source.time_vsink.values.min(), ds_source.time_vsource.values.min()]),
+            'end': pd.to_datetime([ds_source.time_msource.values.max(), ds_source.time_vsink.values.max(), ds_source.time_vsource.values.max()])
+        }
+        if not np.all(source_date_cov['start'].tz_localize('UTC') <= self.time_start):
+            raise ValueError("Source NC start time not valid")
+        if not np.all(source_date_cov['end'].tz_localize('UTC') >= self.time_end):
+            raise ValueError('Source NC end time not valid')
+
+        if np.isnan(ds_source.vsource.values).any():
+            raise ValueError('Source NC Had invalid volumes')
+        if np.isnan(ds_source.msource.values).any():
+            raise ValueError('Source NC Has invalid values')
+
+        #check boundaries
+        bnd_fnames = glob.glob(os.path.join(self._simdir, "*.th.nc"))
+        bnd_ds = []
+        for f in bnd_fnames:
+            bnd_ds.append(xr.open_dataset(f))
+
+        bnd_cov = {
+            'start': pd.to_datetime([ds.time.values.min() for ds in bnd_ds]),
+            'end': pd.to_datetime([ds.time.values.max() for ds in bnd_ds])
+        }
+        if not np.all(bnd_cov['start'].tz_localize('UTC') <= self.time_start):
+            raise ValueError("BND NC start time not valid")
+        if not np.all(bnd_cov['end'].tz_localize('UTC') >= self.time_end):
+            raise ValueError('BND NC end time not valid')
+
+        #check nudging
+        nudg_fnames = glob.glob(os.path.join(self._simdir, "*nu.nc"))
+        nudg_ds = []
+        for f in nudg_fnames:
+            nudg_ds.append(xr.open_dataset(f))
+
+        nudg_cov = {
+            'start': pd.to_datetime([ds.time.values.min() for ds in nudg_ds]),
+            'end': pd.to_datetime([ds.time.values.max() for ds in nudg_ds])
+        }
+        if not np.all(nudg_cov['start'].tz_localize('UTC') <= self.time_start):
+            raise ValueError("BND NC start time not valid")
+        if not np.all(nudg_cov['end'].tz_localize('UTC') >= self.time_end):
+            raise ValueError('BND NC end time not valid')
+        #check meteorology
+
+        def _check_sflux_cov(part):
+            fnames = glob.glob(os.path.join(self._simdir, 'sflux',f'sflux_{part}_*.nc'))
+            sfluxes = xr.open_mfdataset(fnames, data_vars='minimal')
+            if not pd.to_datetime(sfluxes.time.values.min()).tz_localize('UTC') <= self.time_start:
+                raise ValueError(f'{part} sflux file start time too late')
+            if not pd.to_datetime(sfluxes.time.values.max()).tz_localize('UTC') >= self.time_end:
+                raise ValueError(f'{part} sflux file end time too early')
+        
+        _check_sflux_cov("air")
+        _check_sflux_cov("prc")
+        _check_sflux_cov('rad')
 
     # Lumped Operations
     def get_forcings(self, overwrite=True):
@@ -286,6 +352,7 @@ class Simulation(IO_GEOM, Visualization, Validation):
         """
         Wrapper method for running the simulation
         """
+        self._check_coverage()
         if self.verbose:
             print('Running BAYCAST')
         orig_dir = os.getcwd()

@@ -31,3 +31,7 @@ File contains an abstract `Visualization` base class (a parent of the `Simulatio
 File contains two modules for model validation. The first is an abstract `Validation` base class (a parent of the `Simulation` class) that contains methods for locating and iterating over the various observational datasets and comparing them to model outputs. The second is a class named `Stats` which defines the statistical error metrics for comparison and stores those results in a `pandas.DataFrame`. The `Validation` class interfaces with the relevant `DataSource` modules to download validation data.
 
 
+## `modification.py`
+
+File contains abstract base class named `SimModify` that defines methods to modify attributes of the 
+simulation configuration file without actually modifying the configuration file. Currently, this is primarily for adding or modifying inflows/outflows

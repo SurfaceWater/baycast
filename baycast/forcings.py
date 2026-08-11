@@ -7,6 +7,7 @@ import os
 import numpy as np
 import pandas as pd
 import xarray as xr
+import re
 import scipy
 import glob
 import shutil
@@ -117,7 +118,7 @@ class Tides():
             nodal (list) : Computed tide nodal factors
             tear (list) : Earth equilibrium argument (in degrees)
         """
-        tdir = os.path.join(self.simulation._parentdir,'data','FES2014','calculate_nodal')
+        tdir = os.path.join(self.simulation._datadir,'FES2014','calculate_nodal')
         ndays = (self.simulation.time_end - self.simulation.time_start).days
 
         # compile the code
@@ -157,7 +158,7 @@ class Tides():
             amp (list) : Amplitude constants for each tide species
             freq (list) : Angular frequency of each tide species
         """
-        tc = np.load(os.path.join(self.simulation._parentdir,'data','FES2014','tide_fac_const.npz'))
+        tc = np.load(os.path.join(self.simulation._datadir,'FES2014','tide_fac_const.npz'))
 
         amp = []
         freq = []
@@ -179,7 +180,7 @@ class Tides():
             ap (np.ndarray) : Interpolated amplitude and phase
         """
         # Location of FES source files
-        fes = os.path.join(self.simulation._parentdir,'data','FES2014')
+        fes = os.path.join(self.simulation._datadir,'FES2014')
 
         # Get bundary lon&lat
         nobn = self.simulation.nobn[ibnd-1]
@@ -359,13 +360,16 @@ class Ocean():
 
         # for each time
         for target_time in dti.index:
-            try:
-                # Find the time index in the HYCOM data
-                tt = int(np.abs(hycom_times - target_time).total_seconds().argmin())
-                ts_interp['time'].append(tt)
+            # Find the time index in the HYCOM data
+            tt = int(np.abs(hycom_times - target_time).total_seconds().argmin())
+            # local compute
+            local = []
+            ok = True
+            err = None
 
-                # for each variable in that filename
-                for sk,var_h in enumerate(vars_h):
+            # for each variable in that filename
+            for sk,var_h in enumerate(vars_h):
+                try:
                     # Grab data for that time
                     cv = np.array(self.ds[var_h][tt])
                     if vars_s[sk]=='elev':
@@ -377,12 +381,17 @@ class Ocean():
                         bc_t = self.interp_between_grids(
                             cv,sx,lxi,sy,lyi,sz,lzi)
                         # Note that lzi variable is different for nu and th files
-                    # Save interpolated layer
-                    ts_interp[vars_s[sk]].append(bc_t)
-            except:
-                # Time must not be available in HYCOM results
-                print('Time %s not found in HYCOM files, will try interpolating' % target_time)
-                pass
+                    local.append(bc_t)
+                except Exception as e:
+                    ok = False
+                    err = e
+                    break
+            if not ok:
+                print(f"HYCOM interp failed at {target_time} (tt={tt}, hycom={hycom_times[tt]}): {err}")
+                continue
+            ts_interp['time'].append(tt)
+            for sk, vname in enumerate(vars_s):
+                ts_interp[vname].append(local[sk])
 
         # Convert all variables to arrays
         for v in ts_interp.keys():
@@ -391,13 +400,27 @@ class Ocean():
         # Convert times to epoch
         ts_interp['time'] = DataSource._to_float(
             hycom_times[ts_interp['time']], dti.index[0])
+        
+        # Remove duplicate times if they exist 
+        t = ts_interp['time']
+        _, unique_idx = np.unique(t, return_index=True)
+
+        # preserve order
+        unique_idx = np.sort(unique_idx)
+
+        ts_interp['time'] = t[unique_idx]
+        for v in vars_s:
+            ts_interp[v] = ts_interp[v][unique_idx]
 
         # Interp in time if any data was missing
         if len(ts_interp['time'])!=len(dti):
             eval_time = DataSource._to_float(dti.index,dti.index[0])
             for v in vars_s:
                 ts_interp[v] = scipy.interpolate.interp1d(
-                    ts_interp['time'], ts_interp[v], axis=0)(eval_time)
+                    ts_interp['time'], ts_interp[v], axis=0,
+                    bounds_error=False,
+                    fill_value=(ts_interp[v][0], ts_interp[v][-1,])
+                    )(eval_time)
             ts_interp['time'] = eval_time
 
         for v in vars_s:
@@ -497,7 +520,7 @@ class Ocean():
         """
         from concurrent.futures import ThreadPoolExecutor
 
-        hdir = os.path.join(self.simulation._parentdir,'data','HYCOM','*.nc')
+        hdir = os.path.join(self.simulation._datadir,'HYCOM','*.nc')
         hycom_files = glob.glob(hdir)
         hycom_files = [h for h in hycom_files if '_r' not in h]
 
@@ -528,7 +551,8 @@ class Ocean():
     def _drop_excess_coords(ds):
         """Preprocessing function for loading HYCOM data"""
         try:
-            ds = ds.drop_vars(['time_run','time1_run','time2_run','time3_run','time4_run'], errors='ignore')
+            vars_to_drop = [v for v in ds.variables if re.match(r"time\d*_run", v)]
+            ds = ds.drop_vars(vars_to_drop, errors="ignore")
         except:
             pass
         return ds
@@ -803,7 +827,7 @@ class Meteorology():
             self.reformat_narr()
         except:
             pass
-        files = glob.glob(os.path.join(self.simulation._parentdir,'data','*','sflux*.nc'))
+        files = glob.glob(os.path.join(self.simulation._datadir,'*','sflux*.nc'))
         for src in files:
             shutil.copy2(src, os.path.join(self.simulation._simdir,'sflux'))
         return
@@ -813,8 +837,8 @@ class Meteorology():
         Function checks data directory to make sure source priority is up-to-date
         """
         self.met_priority = {'GFS':1,'NAM':1,'NARR':1}
-        ncep_files = '-'.join(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP','*met*.nc')))
-        narr_files = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','*met*.nc'))
+        ncep_files = '-'.join(glob.glob(os.path.join(self.simulation._datadir,'NCEP','*met*.nc')))
+        narr_files = glob.glob(os.path.join(self.simulation._datadir,'NARR','*met*.nc'))
         if any([s in ncep_files for s in ['GFS','NAM']]) and (len(narr_files)>0):
             self.met_priority['NARR'] = 2
         elif (len(narr_files)==0) and all([s in ncep_files for s in ['GFS','NAM']]):
@@ -826,7 +850,7 @@ class Meteorology():
         Batch function for finding downloaded GFS/GDAS/NAM data and reformatting it to SCHISM expectations
         """
         self._update_priority()
-        filenames_raw = sorted(glob.glob(os.path.join(self.simulation._parentdir,'data','NCEP',source+'_met*.nc')))
+        filenames_raw = sorted(glob.glob(os.path.join(self.simulation._datadir,'NCEP',source+'_met*.nc')))
         for n, filename_raw in enumerate(filenames_raw):
             # Open file and reformat variables
             met = xr.open_dataset(filename_raw)
@@ -839,7 +863,7 @@ class Meteorology():
 
             # Define filename
             basename = 'sflux_{type}_{pri}.{n}.nc'
-            filename = os.path.join(self.simulation._parentdir,'data','NCEP',basename)
+            filename = os.path.join(self.simulation._datadir,'NCEP',basename)
 
             # Reformat files to SCHISM expectations
             try:
@@ -867,6 +891,48 @@ class Meteorology():
         Batch function for finding downloaded NARR data and reformatting it to SCHISM expectations
         """
         self._update_priority()
+
+        # run to check all files in batch:
+        NARR_dir = os.path.join(self.simulation._datadir,'NARR')
+        required_vars = {
+            'uwind', 'vwind', 'prmsl', 'stmp', 'spfh',
+            'dswrf', 'dlwrf', 'prate'
+        }
+
+        fname_re = re.compile(
+            r"NARR_(?P<var>\w+)_(?P<start>\d{8})_(?P<end>\d{8})\.nc"
+        )
+        
+        groups = {}   # {(start, end): {var: filename}}
+
+        for fname in glob.glob(os.path.join(NARR_dir, "NARR_*.nc")):
+            base = os.path.basename(fname)
+            m = fname_re.match(base)
+            if not m:
+                continue
+
+            var   = m.group("var")
+            start = m.group("start")
+            end   = m.group("end")
+
+            key = (start, end)
+            if key not in groups:
+                groups[key] = {}
+
+            groups[key][var] = fname
+
+        #sanity check:
+        for (start, end), block in groups.items():
+            missing = required_vars - set(block.keys())
+            if missing:
+                raise RuntimeError(
+                    f"Missing forcing variables for {start}-{end}: {sorted(missing)}"
+                )
+            
+
+        group_windows = sorted(groups.keys())
+        self.narrfiles = {var: [groups[gw][var] for gw in group_windows] for var in groups[group_windows[0]].keys()}
+    
         # Reformat files to SCHISM expectations
         self._reformat_air_narr()
         self._reformat_prc_narr()
@@ -1133,21 +1199,17 @@ class Meteorology():
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "air" file, containing wind velocity, pressure, and temperature.
         """
-        files_uwind = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_uwind*.nc'))
-        files_vwind = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_vwind*.nc'))
-        files_prmsl = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_prmsl*.nc'))
-        files_stmp = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_stmp*.nc'))
-        files_spfh = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_spfh*.nc'))
 
         basename = 'sflux_air_{pri}.000{n}.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
+        filename = os.path.join(self.simulation._datadir,'NARR',basename)
 
-        for n in range(len(files_uwind)):
-            met_uwind = xr.open_dataset(files_uwind[n])
-            met_vwind = xr.open_dataset(files_vwind[n])
-            met_prmsl = xr.open_dataset(files_prmsl[n])
-            met_stmp = xr.open_dataset(files_stmp[n])
-            met_spfh = xr.open_dataset(files_spfh[n])
+        for n in range(len(self.narrfiles['uwind'])):
+
+            met_uwind = xr.open_dataset(self.narrfiles['uwind'][n])
+            met_vwind = xr.open_dataset(self.narrfiles['vwind'][n])
+            met_prmsl = xr.open_dataset(self.narrfiles['prmsl'][n])
+            met_stmp = xr.open_dataset(self.narrfiles['stmp'][n])
+            met_spfh = xr.open_dataset(self.narrfiles['spfh'][n])
 
             met_air = xr.Dataset(
                 coords={
@@ -1263,13 +1325,11 @@ class Meteorology():
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "prc" files, containing precipitation flux.
         """
-        files_prate = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_prate*.nc'))
-
         basename = 'sflux_prc_{pri}.000{n}.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
+        filename = os.path.join(self.simulation._datadir,'NARR',basename)
 
-        for n in range(len(files_prate)):
-            met = xr.open_dataset(files_prate[n])
+        for n in range(len(self.narrfiles['prate'])):
+            met = xr.open_dataset(self.narrfiles['prate'][n])
 
             met_prc = xr.Dataset(
                 coords={
@@ -1342,15 +1402,15 @@ class Meteorology():
         Reformats NetCDF file into the conventions expected by SCHISM.
         This function handles the "rad" file, containing downward radiation.
         """
-        files_dlwrf = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_dlwrf*.nc'))
-        files_dswrf = glob.glob(os.path.join(self.simulation._parentdir,'data','NARR','NARR_dswrf*.nc'))
+        files_dlwrf = glob.glob(os.path.join(self.simulation._datadir,'NARR','NARR_dlwrf*.nc'))
+        files_dswrf = glob.glob(os.path.join(self.simulation._datadir,'NARR','NARR_dswrf*.nc'))
 
         basename = 'sflux_rad_{pri}.000{n}.nc'
-        filename = os.path.join(self.simulation._parentdir,'data','NARR',basename)
+        filename = os.path.join(self.simulation._datadir,'NARR',basename)
 
-        for n in range(len(files_dlwrf)):
-            met_dlwrf = xr.open_dataset(files_dlwrf[n])
-            met_dswrf = xr.open_dataset(files_dswrf[n])
+        for n in range(len(self.narrfiles['dlwrf'])):
+            met_dlwrf = xr.open_dataset(self.narrfiles['dlwrf'][n])
+            met_dswrf = xr.open_dataset(self.narrfiles['dswrf'][n])
 
             met_rad = xr.Dataset(
                 coords={
@@ -1477,9 +1537,14 @@ class Fluvial():
         # Build sinks from analytic expressions
         sinks = self.build_sinks()
 
+        # build salinity to include 0s OR preset salinity values
+        salinity = np.zeros(temps.shape)
+        for i, inflow in enumerate(self.simulation.inflow_settings):
+            if 'salinity' in inflow:
+                salinity[:, i] = inflow['salinity']
+
         # Reshape temps to add salinity=0 everywhere
-        msource = np.c_[temps.to_numpy(), np.zeros(temps.shape)].reshape(
-            len(temps),2,len(self.simulation.inflow_settings))
+        msource = np.stack([temps.to_numpy(), salinity], axis =1)
 
         # Locate the element index nearest to the inflow
         coords = [[i['lon'], i['lat']] for i in self.simulation.inflow_settings]
@@ -1672,7 +1737,7 @@ class Fluvial():
         dfs = []
         # Use glob to find all files with 'flow' in the filename
         files = glob.glob(os.path.join(
-            self.simulation._parentdir,'data','OBS','*%s*.csv' % keyword)
+            self.simulation._datadir,'OBS','*%s*.csv' % keyword)
         )
         for file_path in files:
             dfs.append(pd.read_csv(file_path, index_col='datetime',
@@ -1803,7 +1868,7 @@ class Fluvial():
         """
         dfs = []
         file = glob.glob(os.path.join(
-            self.simulation._parentdir,'data','NWM','*flow*.csv'))[0]
+            self.simulation._datadir,'NWM','*flow*.csv'))[0]
         df = pd.read_csv(file, index_col='datetime',
                          parse_dates=True)
 
@@ -1816,7 +1881,7 @@ class Fluvial():
             # Loop through all associated streams 
             for n, stream_ID in enumerate(inflow['nwm_IDs']):
                 # Enforce max allowed forecast
-                df[stream_ID].clip(0, inflow['nwm_max'], inplace=True)
+                df[stream_ID] = df[stream_ID].clip(lower = 0, upper = inflow['nwm_max'])
                 if n==0:
                     flow_forecast = df[stream_ID]
                 elif n>0:
@@ -1851,8 +1916,7 @@ class Fluvial():
             is saved as an attribute of this Fluvial object.
         """
         # Load monthly data
-        avg_monthly = pd.read_csv(os.path.join(self.simulation._parentdir,
-            'data','avg_monthly_%s.csv' % keyword), index_col=0)
+        avg_monthly = pd.read_csv(os.path.join(self.simulation._datadir,'avg_monthly_%s.csv' % keyword), index_col=0)
         # Expand monthly dataframe into daily
         expanded_monthly = DataSource._initialize_datetime_df(
             self.simulation.time_start - pd.to_timedelta('15 days'),
@@ -1913,8 +1977,7 @@ class Hotstart():
     def generate(self):
         """
         Function creates an initialization file used to "hot start" tracers
-        in the model. Currently interpolates from HYCOM, but will need to add
-        the ability to directly use outputs from previous runs.
+        in the model. Currently interpolates from HYCOM
         
         Inputs:
             None, but relies on the existence of up-to-date HYCOM data in the
@@ -1927,7 +1990,7 @@ class Hotstart():
         vars_hycom = ['water_temp','salinity']
         vars_schism = ['temp','salt']
 
-        hdir = os.path.join(self.simulation._parentdir,'data','HYCOM','*.nc')
+        hdir = os.path.join(self.simulation._datadir,'HYCOM','*.nc')
         hycom_files = glob.glob(hdir)
         hycom_files = [h for h in hycom_files if '_r' not in h]
 
@@ -1939,7 +2002,7 @@ class Hotstart():
         hycom_files = [f for f in hycom_files if Ocean.hycom_file_date(f) >= begin_date and Ocean.hycom_file_date(f) <= end_date]
 
         # Load hycom files to get dimensions
-        ds = xr.open_mfdataset(hycom_files)
+        ds = xr.open_mfdataset(hycom_files, data_vars='minimal', preprocess=Ocean._drop_excess_coords)
         # Filter any bad data
         ds = Ocean.clip_hycom_extremes(ds)
 
