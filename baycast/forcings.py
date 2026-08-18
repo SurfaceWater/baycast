@@ -1784,11 +1784,21 @@ class Fluvial():
                             except:
                                 print('No baseline available for gage %s.' % gage_ID)
                                 continue
-                    elif n>0 and keyword=='flows':
+                    elif n>0 and keyword=='flow':
                         try:
                             # Sum over inflows
                             gage_col = [col for col in df.columns if gage_ID in col][0]
-                            data[inflow['name']] += df[gage_col]
+                            
+                            # added to account for completely empty gage
+                            if data[inflow['name']].isnull().all():
+                                data[inflow['name']] = df[gage_col]
+                                # THIS WILL ONLY USE ONE GAGE RATHER THAN SUMMING
+                                # but it only hits this if a gage is empty AND there is no baseline
+                            else:
+                                data[inflow['name']] += df[gage_col]
+                            
+                            # pre-fix
+                            #data[inflow['name']] += df[gage_col]
                         except:
                             # If no data is available at that gage, use baseline
                             print('No data available for gage %s. Trying baseline.' % gage_ID)
@@ -1821,7 +1831,7 @@ class Fluvial():
                     # Once that river has been processed, either fill or add that data to inflow. 
                     if n==0:
                         data[inflow['name']] = data[inflow['name']].fillna(multiflow[inflow['name']])
-                    elif n>0 and keyword=='flows':
+                    elif n>0 and keyword=='flow':
                         data[inflow['name']] += multiflow[inflow['name']]
 
             if keyword=='flow':
