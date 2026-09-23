@@ -634,8 +634,10 @@ class Stats():
 
     def calculate_1D_metrics(self, ID, obs_vs_mod):
         """
-        Function attempts to compute all error metrics for 1D arrays
+        Compute the existing scalar metrics and preserve basic match
+        coverage information for the station or sensor record.
         """
+        self.calculate_match_metadata(ID, obs_vs_mod)
         self.calculate_bias(ID, obs_vs_mod)
         self.calculate_MAE(ID, obs_vs_mod)
         self.calculate_RMSE(ID, obs_vs_mod)
@@ -648,10 +650,66 @@ class Stats():
 
     def calculate_2D_metrics(self, ID, obs_vs_mod):
         """
-        Function attempts to compute all error metrics for 2D arrays
+        Compute metrics that require paired vector-current components.
+
+        RMSE calculated by calculate_1D_metrics is the current-speed RMSE.
+        vector_RMSE is calculated separately from the u and v errors.
         """
+        self.df.at[ID, 'speed_RMSE'] = self.df.at[ID, 'RMSE']
+        self.calculate_vector_RMSE(ID, obs_vs_mod)
         self.calculate_pct_in_range(ID, obs_vs_mod)
         self.calculate_angle_bias(ID, obs_vs_mod)
+        return
+
+    def calculate_match_metadata(self, ID, obs_vs_mod):
+        """
+        Store the number and temporal extent of valid model-observation
+        pairs used to calculate validation metrics.
+        """
+        required = ['obs', 'mod']
+
+        if not all(column in obs_vs_mod.columns for column in required):
+            self.df.at[ID, 'matched_count'] = 0
+            self.df.at[ID, 'overlap_start'] = pd.NaT
+            self.df.at[ID, 'overlap_end'] = pd.NaT
+            return
+
+        valid = obs_vs_mod[required].dropna()
+
+        self.df.at[ID, 'matched_count'] = int(len(valid))
+
+        if valid.empty:
+            self.df.at[ID, 'overlap_start'] = pd.NaT
+            self.df.at[ID, 'overlap_end'] = pd.NaT
+        else:
+            self.df.at[ID, 'overlap_start'] = valid.index.min()
+            self.df.at[ID, 'overlap_end'] = valid.index.max()
+
+        return
+
+    def calculate_vector_RMSE(self, ID, obs_vs_mod):
+        """
+        Calculate vector-current RMSE from paired eastward and northward
+        current-component errors.
+        """
+        required = ['obs_x', 'obs_y', 'mod_x', 'mod_y']
+
+        if not all(column in obs_vs_mod.columns for column in required):
+            self.df.at[ID, 'vector_RMSE'] = np.nan
+            return
+
+        valid = obs_vs_mod[required].dropna()
+
+        if valid.empty:
+            self.df.at[ID, 'vector_RMSE'] = np.nan
+            return
+
+        difference_u = valid['mod_x'] - valid['obs_x']
+        difference_v = valid['mod_y'] - valid['obs_y']
+
+        self.df.at[ID, 'vector_RMSE'] = np.sqrt(
+            np.mean(difference_u**2 + difference_v**2)
+        )
         return
 
     def calculate_bias(self, ID, obs_vs_mod):
@@ -751,9 +809,9 @@ class Stats():
         mod = obs_vs_mod[['mod_x','mod_y']].to_numpy()
 
         # Find angle between obs and mod
-        dot = [np.dot(i, mod[n]) for n,i in enumerate(obs)]
-        cross = [np.cross(i, mod[n]) for n,i in enumerate(obs)]
-        ang = np.arctan2(np.array(cross), np.array(dot))
+        dot = np.sum(obs * mod, axis=1)
+        cross = obs[:, 0] * mod[:, 1] - obs[:, 1] * mod[:, 0]
+        ang = np.arctan2(cross, dot)
         
         # Filter to only consider non-trivial flow velocities
         ind = np.abs(obs_vs_mod['obs']) > np.percentile(np.abs(obs_vs_mod['obs']), thres)
