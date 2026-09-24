@@ -14,7 +14,7 @@ import glob
 import requests
 import urllib
 import noaa_coops as nc
-import dataretrieval.nwis as nwis
+from dataretrieval import nwis, waterdata
 from . import config
 
 import warnings # Suppress some uninformative pandas error
@@ -746,16 +746,19 @@ class _USGS(DataSource):
     def get_station_coordinates(self, ID):
         """
         Function will return the lat,lon coordinates of a USGS gage ID
-
-        **Inputs**
-            ID (str) : ID of station
-        **Outputs**
-            latitude (float) : Station latitude
-            longitude (float) : Station longitude
         """
-        # Connect to station to get location
-        st, md = nwis.get_info(sites=[ID])
-        return st['dec_lat_va'][0], st['dec_long_va'][0]
+        station_info, _ = waterdata.get_monitoring_locations(
+            monitoring_location_id=f"USGS-{ID}",
+            skip_geometry=False,
+        )
+
+        geometry = station_info.iloc[0]["geometry"]
+
+        # Water Data API returns a Shapely Point.
+        longitude = geometry.x
+        latitude = geometry.y
+
+        return latitude, longitude
 
     def _get_streamflow(self,
                         IDs,
@@ -795,46 +798,74 @@ class _USGS(DataSource):
 
         # Loop through USGS gage IDs
         for n, ID in enumerate(IDs):
-            filt_unavailable = True # Initialize flag
-            # If we want "tidally filtered Q", check for parameter 72137
+            filt_unavailable = True
+
+            # Build Water Data API time range
+            time_range = (
+                f"{begin_date.strftime('%Y-%m-%d')}T00:00:00Z/"
+                f"{end_date.strftime('%Y-%m-%d')}T23:59:59Z"
+            )
+
+            suffix = "R"
+
+            # Try tidally filtered discharge first
             if config.prefer_filtered_Q:
                 try:
-                    # Request streamflow
-                    gage_flow = nwis.get_record(sites=ID, service='dv', 
-                                                start=begin_date.strftime('%Y-%m-%d'),
-                                                end=end, parameterCd='72137')
-                    # If we got data back, great! Tidally filtered is available
-                    if not gage_flow.empty:
+                    filtered, _ = waterdata.get_daily(
+                        monitoring_location_id=f"USGS-{ID}",
+                        parameter_code="72137",
+                        statistic_id="00003",
+                        time=time_range,
+                        skip_geometry=True,
+                    )
+
+                    if not filtered.empty:
+                        gage_flow = filtered
+                        suffix = "F"
                         filt_unavailable = False
-                        mean_key = '72137_Mean'
-                        suffix = 'F' # F indicates end product is 'filtered'
-                    else:
-                        # If we didn't, tidally filtered data must not exist here
-                        mean_key = '00060_Mean'
-                        suffix = 'R' # R indicates end product is 'raw'
-                except:
+
+                except Exception:
                     pass
-            # If tidally filtered unavailable or we don't want it, request raw data
+
+            # Fall back to raw discharge
             if filt_unavailable or not config.prefer_filtered_Q:
-                # Request streamflow
-                gage_flow = nwis.get_record(sites=ID, service='dv', 
-                                            start=begin_date.strftime('%Y-%m-%d'),
-                                            end=end, parameterCd='00060')
-            # If gage data is still empty, gage is unavailable, skip it
+                gage_flow, _ = waterdata.get_daily(
+                    monitoring_location_id=f"USGS-{ID}",
+                    parameter_code="00060",
+                    statistic_id="00003",
+                    time=time_range,
+                    skip_geometry=True,
+                )
+
+            # No data available
             if gage_flow.empty:
                 continue
-            # Get rid of columns that aren't mean discharge, rename column to gage ID
-            try:
-                gage_flow = gage_flow[[mean_key]].rename(
-                    columns={mean_key: ID+suffix})
-            except KeyError:
-                # If 72137_Mean or 00060_Mean unavailable, skip it
-                continue
-            # Filter out obvious instrument errors
-            gage_flow[gage_flow < -1e3] = np.nan
-            gage_flow[gage_flow > 1e7] = np.nan
-            # Save into combined dataframe
-            flows = flows.join(gage_flow.tz_localize(None))
+
+            # Convert timestamps and values
+            gage_flow["time"] = pd.to_datetime(
+                gage_flow["time"],
+                utc=True,
+            )
+
+            gage_flow["value"] = pd.to_numeric(
+                gage_flow["value"],
+                errors="coerce",
+            )
+
+            # Convert to BAYCAST format
+            series = (
+                gage_flow.set_index("time")["value"]
+                .sort_index()
+                .tz_localize(None)
+                .rename(ID + suffix)
+            )
+
+            # Filter obvious instrument errors
+            series[series < -1e3] = np.nan
+            series[series > 1e7] = np.nan
+
+            # Join into combined dataframe
+            flows = flows.join(series)
 
         if config.units == 'metric':
             flows *= 0.028316847 # Convert from cfs to m3/s
@@ -975,20 +1006,56 @@ class _USGS(DataSource):
 
         # Loop through USGS gage IDs
         for n, ID in enumerate(IDs):
-            # Grab temperature data
-            tdata = nwis.get_record(sites=ID, service='iv', 
-                                    parameterCd=paramCd,
-                                    start=begin_date.strftime('%Y-%m-%d'),
-                                    end=end)
-            # If data is empty, gage is unavailable, skip it
+            # Build Water Data API time range
+            time_range = (
+                f"{begin_date.strftime('%Y-%m-%d')}T00:00:00Z/"
+                f"{end_date.strftime('%Y-%m-%d')}T23:59:59Z"
+            )
+
+            # Download continuous temperature from Water Data API
+            tdata, _ = waterdata.get_continuous(
+                monitoring_location_id=f"USGS-{ID}",
+                parameter_code=paramCd,
+                time=time_range,
+            )
+
+            # Skip unavailable stations
             if tdata.empty:
                 continue
-            # Keep just the first column returned, there may be multiple sensors
-            datakey = [k for k in tdata.keys() if k!='site_no' and '_cd' not in k][0]
-            tdata = tdata[[datakey]].tz_localize(None)
-            tdata.columns = [ID] # Change column name
-            # Resample to daily average
-            temps = temps.join(tdata.resample('D').mean())
+
+            # Preserve legacy NWIS behavior by using the first temperature
+            # time series returned instead of averaging multiple sensors.
+            first_time_series_id = tdata["time_series_id"].dropna().iloc[0]
+            tdata = tdata.loc[
+                tdata["time_series_id"] == first_time_series_id
+            ].copy()
+
+            # Convert timestamps and values
+            tdata["time"] = pd.to_datetime(
+                tdata["time"],
+                utc=True,
+            )
+
+            tdata["value"] = pd.to_numeric(
+                tdata["value"],
+                errors="coerce",
+            )
+
+            # Ensure one reading per timestamp before daily averaging.
+            tdata = tdata.drop_duplicates(subset="time", keep="first")
+
+            # Convert to a daily-average temperature series
+            series = (
+                tdata.set_index("time")["value"]
+                .sort_index()
+                .tz_localize(None)
+                .resample("D")
+                .mean()
+                .to_frame(name=ID)
+            )
+
+            # Add to combined dataframe
+            temps = temps.join(series)
 
         if self.simulation.verbose:
             print("Temperature downloaded from USGS station %s" % IDs)
