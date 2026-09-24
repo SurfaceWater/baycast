@@ -824,8 +824,12 @@ class _USGS(DataSource):
                         suffix = "F"
                         filt_unavailable = False
 
-                except Exception:
-                    pass
+                except Exception as error:
+                    raise RuntimeError(
+                        "USGS Water Data filtered-discharge request failed "
+                        f"for station {ID}, parameter 72137, "
+                        f"time range {time_range}"
+                    ) from error
 
             # Fall back to raw discharge
             if filt_unavailable or not config.prefer_filtered_Q:
@@ -1006,9 +1010,17 @@ class _USGS(DataSource):
 
         # Loop through USGS gage IDs
         for n, ID in enumerate(IDs):
-            # Build Water Data API time range
+            # Match the legacy NWIS request boundary: a date-only start
+            # was interpreted as midnight in the station's Central time.
+            # Convert that local midnight to UTC, including DST, before
+            # requesting continuous observations from Water Data.
+            begin_utc = (
+                begin_date.tz_localize(None)
+                .tz_localize("America/Chicago")
+                .tz_convert("UTC")
+            )
             time_range = (
-                f"{begin_date.strftime('%Y-%m-%d')}T00:00:00Z/"
+                f"{begin_utc.strftime('%Y-%m-%dT%H:%M:%SZ')}/"
                 f"{end_date.strftime('%Y-%m-%d')}T23:59:59Z"
             )
 
