@@ -100,6 +100,27 @@ except Exception as e:
     print(e)
     print("Email attempt unsuccessful")
 
+
+#------------------------------------------------------------------------------
+# Archive run logs
+#------------------------------------------------------------------------------
+archive_files = [
+    ('log.txt', 'log.txt'),
+    (os.path.join(sim._simdir, 'outputs', 'mirror.out'), 'mirror.out'),
+    (os.path.join(sim._simdir, 'outputs', 'fatal.error'), 'fatal.error')
+]
+
+for src, dst_name in archive_files:
+    try:
+        if os.path.exists(src):
+            shutil.copy2(
+                src,
+                os.path.join(sim._outdir, dst_name)
+            )
+            print('Archived {}'.format(dst_name))
+    except Exception as e:
+        print('Failed to archive {}: {}'.format(src, e))
+
 #------------------------------------------------------------------------------
 # Create GIFs
 #------------------------------------------------------------------------------
