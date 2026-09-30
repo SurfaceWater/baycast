@@ -1372,6 +1372,7 @@ class _GFS(DataSource):
             r'https://thredds.rda.ucar.edu/thredds/ncss/grid/files/g/d084001/{yyyy}/{yyyy}{mmdd}/gfs.0p25.{yyyy}{mmdd}{run_hr}.f{frc_hr}.grib2?' # long-term storage
         ]
 
+        # Base names remain unchanged for the dated archive workflow.
         self.var_names = {
             'uwind' : 'u-component_of_wind_height_above_ground',
             'vwind' : 'v-component_of_wind_height_above_ground',
@@ -1381,6 +1382,22 @@ class _GFS(DataSource):
             'prate' : 'Precipitation_rate_surface',#'Precipitation_rate_surface_Mixed_intervals_Average',
             'dswrf' : 'Downward_Short-Wave_Radiation_Flux_surface_Mixed_intervals_Average',
             'dlwrf' : 'Downward_Long-Wave_Radp_Flux_surface_Mixed_intervals_Average'
+        }
+
+        # The two rolling GFS hosts currently expose different generated
+        # radiation variable names. Keep their request and rename mappings
+        # separate, while using the same BAYCAST aliases after download.
+        self.forecast_var_names = {
+            0: {
+                **self.var_names,
+                'dswrf' : 'Downward_Shortwave_Radiation_Flux_surface_Mixed_intervals_Average',
+                'dlwrf' : 'Downward_Longwave_Radiation_Flux_surface_Mixed_intervals_Average'
+            },
+            1: {
+                **self.var_names,
+                'dswrf' : 'Downward_Short-Wave_Radiation_Flux_surface_Mixed_intervals_Average',
+                'dlwrf' : 'Downward_Long-Wave_Radp_Flux_surface_Mixed_intervals_Average'
+            }
         }
         self.rad_suffixes = ['_Mixed_intervals_Average','_3_Hour_Average','_6_Hour_Average']
 
@@ -1446,7 +1463,8 @@ class _GFS(DataSource):
         else:
             raise RuntimeError('GFS download failed from server %s after multiple attempts' % server_idx)
         with xr.open_dataset(filename_raw) as xrds:
-            xrds = xrds.rename({v: k for k, v in self.var_names.items()})
+            forecast_names = self.forecast_var_names[server_idx]
+            xrds = xrds.rename({v: k for k, v in forecast_names.items()})
             xrds.to_netcdf(filename_raw.replace('_r.nc','.nc'))
         os.remove(filename_raw)
 
@@ -1551,9 +1569,9 @@ class _GFS(DataSource):
         bbox = [round(b) for b in bbox]
 
         if server_idx < 2:
-            # Recent servers just need locations and variables
+            # Recent servers use host-specific generated radiation names.
             server = self.servers[server_idx]
-            var = '&var='.join(self.var_names.values())
+            var = '&var='.join(self.forecast_var_names[server_idx].values())
         else:
             # Archive server also needs datetime specified throughout
             run_hr, frc_hr = divmod(date.hour,6)
