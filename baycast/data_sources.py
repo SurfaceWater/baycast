@@ -2313,6 +2313,100 @@ class _WDFT(DataSource):
                 longitude, latitude = stations[n]['coordinates']
                 return latitude, longitude
 
+    def _get_temperature(self,
+                         IDs,
+                         save=False,
+                         output=True,
+                         overwrite=False,
+                         **kwargs):
+        """Download hourly WDFT water-temperature data in degrees Celsius."""
+        begin_date = self.simulation.time_start - pd.Timedelta('1 day')
+        end_date = self.simulation.time_end + pd.Timedelta('1 day')
+        temperature = self._initialize_datetime_df(
+            begin_date, end_date
+        ).tz_localize(None)
+
+        for ID in IDs:
+            try:
+                params = requests.get(
+                    '%s/%s/parameters' % (self.url, ID),
+                    timeout=60,
+                ).json()
+                matches = [
+                    parameter for parameter in params
+                    if parameter.get('code') == 'water_temperature'
+                ]
+                if not matches:
+                    raise ValueError(
+                        'No water_temperature parameter available for %s' % ID
+                    )
+                parameter = matches[0]
+                units = parameter.get('units_abbreviation')
+                if units != 'C':
+                    raise ValueError(
+                        'Unexpected WDFT temperature units for %s: %s'
+                        % (ID, units)
+                    )
+                parameter_code = parameter['code']
+
+                for header in range(0, 10):
+                    try:
+                        station_temperature = pd.read_csv(
+                            '%s/%s/data/%s?start_date=%s&end_date=%s'
+                            '&output_format=csv&binning=hour' % (
+                                self.url,
+                                ID,
+                                parameter_code,
+                                begin_date.strftime('%Y-%m-%d'),
+                                end_date.strftime('%Y-%m-%d'),
+                            ),
+                            header=header,
+                            index_col='datetime',
+                        )
+                        break
+                    except Exception:
+                        continue
+                else:
+                    raise ValueError(
+                        'CSV for %s is either incompatible or unavailable' % ID
+                    )
+
+                station_temperature.index = pd.to_datetime(
+                    station_temperature.index, utc=True
+                ).tz_localize(None)
+                station_temperature = station_temperature.rename(
+                    columns={'value': ID}
+                )
+                temperature = temperature.join(station_temperature[[ID]])
+
+            except Exception as error:
+                if self.simulation.verbose:
+                    print(
+                        'Station %s returned the following error: %s'
+                        % (ID, error)
+                    )
+                continue
+
+        if self.simulation.verbose:
+            print('Temperature downloaded from WDFT for stations %s' % IDs)
+        if save:
+            basename = 'WDFT_temp_%s_%s.csv' % (
+                begin_date.strftime('%Y%m%d'),
+                end_date.strftime('%Y%m%d'),
+            )
+            filename = os.path.join(
+                self.simulation._datadir, 'OBS', basename
+            )
+            if overwrite is True or not os.path.exists(filename):
+                temperature.to_csv(filename, index_label='datetime')
+            else:
+                temperature = self._append_existing_df(
+                    filename, temperature
+                )
+        if output:
+            return temperature
+        return
+
     def _get_salinity(self,
                       IDs,
                       save=False,

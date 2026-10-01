@@ -396,51 +396,23 @@ class Simulation(IO_GEOM, Visualization, Validation, SimModify):
         return
 
     def validate(self, **kwargs):
-        """
-        Convenience wrapper which handles all validation steps processes, which
-        currently means finding and comparing to water level gage data.
-        
-        All validation information will get stored in self._validation_dir
-        """
-        # Initialize validation file
-        validation_path = os.path.join(self._validation_dir, 'statistics_%s.csv' % (
-            self.time_now.strftime('%Y%m%d')))
+        """Run the operational BAYCAST validation components."""
+        validation_path = os.path.join(
+            self._validation_dir,
+            'statistics_%s.csv' % self.time_now.strftime('%Y%m%d'),
+        )
         self.stats = Stats(validation_path)
-        
-        # ax = self.show()
-        
-        try:
-            NOAA_IDs = self.validate_wse_NOAA(**kwargs)
-            # ax = self.show_stations(NOAA, NOAA_IDs, ax=ax, color='tab:red', marker='v')
-        except Exception as er:
-            print('NOAA water level validation failed with the following error:')
-            print(er)
-            pass
-        
-        try:
-            USGS_IDs = self.validate_wse_USGS(**kwargs)
-            # ax = self.show_stations(USGS, USGS_IDs, ax=ax, color='tab:pink', marker='v')
-        except Exception as er:
-            print('USGS water level validation failed with the following error:')
-            print(er)
-            pass
-        
-        try:
-            cur_IDs = self.validate_currents_NOAA(**kwargs)
-            # ax = self.show_stations(NOAA, cur_IDs, ax=ax, color='tab:red', marker='P')
-        except Exception as er:
-            print('NOAA currents validation failed with the following error:')
-            print(er)
-            pass
-        
-        try:
-            WDFT_IDs = self.validate_salinity_WDFT(**kwargs)
-            # ax = self.show_stations(WDFT, WDFT_IDs, ax=ax, color='gold', marker='s')
-        except Exception as er:
-            print('WDFT salinity validation failed with the following error:')
-            print(er)
-            pass
-        # del ax
+
+        validators = [
+            ('NOAA water level', self.validate_wse_NOAA),
+            ('NOAA currents', self.validate_currents_NOAA),
+            ('WDFT temperature', self.validate_temperature_WDFT),
+            ('WDFT salinity', self.validate_salinity_WDFT),
+        ]
+        for component, validator in validators:
+            try:
+                validator(**kwargs)
+            except Exception as error:
+                print('%s validation failed with the following error:' % component)
+                print(error)
         return
-
-
