@@ -14,7 +14,7 @@ import glob
 import requests
 import urllib
 import noaa_coops as nc
-import dataretrieval.nwis as nwis
+from dataretrieval import nwis, waterdata
 from . import config
 
 import warnings # Suppress some uninformative pandas error
@@ -746,16 +746,19 @@ class _USGS(DataSource):
     def get_station_coordinates(self, ID):
         """
         Function will return the lat,lon coordinates of a USGS gage ID
-
-        **Inputs**
-            ID (str) : ID of station
-        **Outputs**
-            latitude (float) : Station latitude
-            longitude (float) : Station longitude
         """
-        # Connect to station to get location
-        st, md = nwis.get_info(sites=[ID])
-        return st['dec_lat_va'][0], st['dec_long_va'][0]
+        station_info, _ = waterdata.get_monitoring_locations(
+            monitoring_location_id=f"USGS-{ID}",
+            skip_geometry=False,
+        )
+
+        geometry = station_info.iloc[0]["geometry"]
+
+        # Water Data API returns a Shapely Point.
+        longitude = geometry.x
+        latitude = geometry.y
+
+        return latitude, longitude
 
     def _get_streamflow(self,
                         IDs,
@@ -795,46 +798,78 @@ class _USGS(DataSource):
 
         # Loop through USGS gage IDs
         for n, ID in enumerate(IDs):
-            filt_unavailable = True # Initialize flag
-            # If we want "tidally filtered Q", check for parameter 72137
+            filt_unavailable = True
+
+            # Build Water Data API time range
+            time_range = (
+                f"{begin_date.strftime('%Y-%m-%d')}T00:00:00Z/"
+                f"{end_date.strftime('%Y-%m-%d')}T23:59:59Z"
+            )
+
+            suffix = "R"
+
+            # Try tidally filtered discharge first
             if config.prefer_filtered_Q:
                 try:
-                    # Request streamflow
-                    gage_flow = nwis.get_record(sites=ID, service='dv', 
-                                                start=begin_date.strftime('%Y-%m-%d'),
-                                                end=end, parameterCd='72137')
-                    # If we got data back, great! Tidally filtered is available
-                    if not gage_flow.empty:
+                    filtered, _ = waterdata.get_daily(
+                        monitoring_location_id=f"USGS-{ID}",
+                        parameter_code="72137",
+                        statistic_id="00003",
+                        time=time_range,
+                        skip_geometry=True,
+                    )
+
+                    if not filtered.empty:
+                        gage_flow = filtered
+                        suffix = "F"
                         filt_unavailable = False
-                        mean_key = '72137_Mean'
-                        suffix = 'F' # F indicates end product is 'filtered'
-                    else:
-                        # If we didn't, tidally filtered data must not exist here
-                        mean_key = '00060_Mean'
-                        suffix = 'R' # R indicates end product is 'raw'
-                except:
-                    pass
-            # If tidally filtered unavailable or we don't want it, request raw data
+
+                except Exception as error:
+                    raise RuntimeError(
+                        "USGS Water Data filtered-discharge request failed "
+                        f"for station {ID}, parameter 72137, "
+                        f"time range {time_range}"
+                    ) from error
+
+            # Fall back to raw discharge
             if filt_unavailable or not config.prefer_filtered_Q:
-                # Request streamflow
-                gage_flow = nwis.get_record(sites=ID, service='dv', 
-                                            start=begin_date.strftime('%Y-%m-%d'),
-                                            end=end, parameterCd='00060')
-            # If gage data is still empty, gage is unavailable, skip it
+                gage_flow, _ = waterdata.get_daily(
+                    monitoring_location_id=f"USGS-{ID}",
+                    parameter_code="00060",
+                    statistic_id="00003",
+                    time=time_range,
+                    skip_geometry=True,
+                )
+
+            # No data available
             if gage_flow.empty:
                 continue
-            # Get rid of columns that aren't mean discharge, rename column to gage ID
-            try:
-                gage_flow = gage_flow[[mean_key]].rename(
-                    columns={mean_key: ID+suffix})
-            except KeyError:
-                # If 72137_Mean or 00060_Mean unavailable, skip it
-                continue
-            # Filter out obvious instrument errors
-            gage_flow[gage_flow < -1e3] = np.nan
-            gage_flow[gage_flow > 1e7] = np.nan
-            # Save into combined dataframe
-            flows = flows.join(gage_flow.tz_localize(None))
+
+            # Convert timestamps and values
+            gage_flow["time"] = pd.to_datetime(
+                gage_flow["time"],
+                utc=True,
+            )
+
+            gage_flow["value"] = pd.to_numeric(
+                gage_flow["value"],
+                errors="coerce",
+            )
+
+            # Convert to BAYCAST format
+            series = (
+                gage_flow.set_index("time")["value"]
+                .sort_index()
+                .tz_localize(None)
+                .rename(ID + suffix)
+            )
+
+            # Filter obvious instrument errors
+            series[series < -1e3] = np.nan
+            series[series > 1e7] = np.nan
+
+            # Join into combined dataframe
+            flows = flows.join(series)
 
         if config.units == 'metric':
             flows *= 0.028316847 # Convert from cfs to m3/s
@@ -975,20 +1010,64 @@ class _USGS(DataSource):
 
         # Loop through USGS gage IDs
         for n, ID in enumerate(IDs):
-            # Grab temperature data
-            tdata = nwis.get_record(sites=ID, service='iv', 
-                                    parameterCd=paramCd,
-                                    start=begin_date.strftime('%Y-%m-%d'),
-                                    end=end)
-            # If data is empty, gage is unavailable, skip it
+            # Match the legacy NWIS request boundary: a date-only start
+            # was interpreted as midnight in the station's Central time.
+            # Convert that local midnight to UTC, including DST, before
+            # requesting continuous observations from Water Data.
+            begin_utc = (
+                begin_date.tz_localize(None)
+                .tz_localize("America/Chicago")
+                .tz_convert("UTC")
+            )
+            time_range = (
+                f"{begin_utc.strftime('%Y-%m-%dT%H:%M:%SZ')}/"
+                f"{end_date.strftime('%Y-%m-%d')}T23:59:59Z"
+            )
+
+            # Download continuous temperature from Water Data API
+            tdata, _ = waterdata.get_continuous(
+                monitoring_location_id=f"USGS-{ID}",
+                parameter_code=paramCd,
+                time=time_range,
+            )
+
+            # Skip unavailable stations
             if tdata.empty:
                 continue
-            # Keep just the first column returned, there may be multiple sensors
-            datakey = [k for k in tdata.keys() if k!='site_no' and '_cd' not in k][0]
-            tdata = tdata[[datakey]].tz_localize(None)
-            tdata.columns = [ID] # Change column name
-            # Resample to daily average
-            temps = temps.join(tdata.resample('D').mean())
+
+            # Preserve legacy NWIS behavior by using the first temperature
+            # time series returned instead of averaging multiple sensors.
+            first_time_series_id = tdata["time_series_id"].dropna().iloc[0]
+            tdata = tdata.loc[
+                tdata["time_series_id"] == first_time_series_id
+            ].copy()
+
+            # Convert timestamps and values
+            tdata["time"] = pd.to_datetime(
+                tdata["time"],
+                utc=True,
+            )
+
+            tdata["value"] = pd.to_numeric(
+                tdata["value"],
+                errors="coerce",
+            )
+
+            # Ensure one reading per timestamp before daily averaging.
+            tdata = tdata.drop_duplicates(subset="time", keep="first")
+
+            # Convert to a daily-average temperature series
+            series = (
+                tdata.set_index("time")["value"]
+                .sort_index()
+                .tz_localize(None)
+                .resample("D")
+                .mean()
+                .to_frame(name=ID)
+            )
+
+            # Add to combined dataframe
+            temps = temps.join(series)
 
         if self.simulation.verbose:
             print("Temperature downloaded from USGS station %s" % IDs)
@@ -1293,6 +1372,7 @@ class _GFS(DataSource):
             r'https://thredds.rda.ucar.edu/thredds/ncss/grid/files/g/d084001/{yyyy}/{yyyy}{mmdd}/gfs.0p25.{yyyy}{mmdd}{run_hr}.f{frc_hr}.grib2?' # long-term storage
         ]
 
+        # Base names remain unchanged for the dated archive workflow.
         self.var_names = {
             'uwind' : 'u-component_of_wind_height_above_ground',
             'vwind' : 'v-component_of_wind_height_above_ground',
@@ -1302,6 +1382,22 @@ class _GFS(DataSource):
             'prate' : 'Precipitation_rate_surface',#'Precipitation_rate_surface_Mixed_intervals_Average',
             'dswrf' : 'Downward_Short-Wave_Radiation_Flux_surface_Mixed_intervals_Average',
             'dlwrf' : 'Downward_Long-Wave_Radp_Flux_surface_Mixed_intervals_Average'
+        }
+
+        # The two rolling GFS hosts currently expose different generated
+        # radiation variable names. Keep their request and rename mappings
+        # separate, while using the same BAYCAST aliases after download.
+        self.forecast_var_names = {
+            0: {
+                **self.var_names,
+                'dswrf' : 'Downward_Shortwave_Radiation_Flux_surface_Mixed_intervals_Average',
+                'dlwrf' : 'Downward_Longwave_Radiation_Flux_surface_Mixed_intervals_Average'
+            },
+            1: {
+                **self.var_names,
+                'dswrf' : 'Downward_Short-Wave_Radiation_Flux_surface_Mixed_intervals_Average',
+                'dlwrf' : 'Downward_Long-Wave_Radp_Flux_surface_Mixed_intervals_Average'
+            }
         }
         self.rad_suffixes = ['_Mixed_intervals_Average','_3_Hour_Average','_6_Hour_Average']
 
@@ -1367,7 +1463,8 @@ class _GFS(DataSource):
         else:
             raise RuntimeError('GFS download failed from server %s after multiple attempts' % server_idx)
         with xr.open_dataset(filename_raw) as xrds:
-            xrds = xrds.rename({v: k for k, v in self.var_names.items()})
+            forecast_names = self.forecast_var_names[server_idx]
+            xrds = xrds.rename({v: k for k, v in forecast_names.items()})
             xrds.to_netcdf(filename_raw.replace('_r.nc','.nc'))
         os.remove(filename_raw)
 
@@ -1472,9 +1569,9 @@ class _GFS(DataSource):
         bbox = [round(b) for b in bbox]
 
         if server_idx < 2:
-            # Recent servers just need locations and variables
+            # Recent servers use host-specific generated radiation names.
             server = self.servers[server_idx]
-            var = '&var='.join(self.var_names.values())
+            var = '&var='.join(self.forecast_var_names[server_idx].values())
         else:
             # Archive server also needs datetime specified throughout
             run_hr, frc_hr = divmod(date.hour,6)
