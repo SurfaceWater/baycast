@@ -270,7 +270,7 @@ try:
         'txblend.output@gmail.com', oauth2_file='OAuth2.json'
     )
     yag.send(
-        to=['Kyle.Wright@twdb.texas.gov'],
+        to=['seyi.ajayi@twdb.texas.gov'],
         subject='TEXAS BAYCAST | %s | %s' % (
             sim.time_now.strftime('%Y-%m-%d'), overall_status
         ),
