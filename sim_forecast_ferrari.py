@@ -54,15 +54,21 @@ sim.postprocess()
 # Move output products to archive folder
 output_files = glob.glob(os.path.join(sim._outdir,'*_*D_*0*.nc'))
 dst = os.path.join(sim._parentdir,'outputs','Best_Collection')
+os.makedirs(dst, exist_ok=True)
+
 for src in output_files:
-    shutil.move(src, dst)
+    target = os.path.join(dst, os.path.basename(src))
+    os.replace(src, target)
 
 # Move hotstart files to collection folder
 if sim.hotstart_merge_successful:
     hotstart_files = glob.glob(os.path.join(sim._outdir,'hotstart_*.nc'))
     dst = os.path.join(sim._parentdir,'outputs','Hotstart_Collection')
+    os.makedirs(dst, exist_ok=True)
+
     for src in hotstart_files:
-        shutil.move(src, dst)
+        target = os.path.join(dst, os.path.basename(src))
+        os.replace(src, target)
 
 try:
     sim.write_recent()
