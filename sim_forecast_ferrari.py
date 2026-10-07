@@ -9,6 +9,7 @@ import baycast
 import shutil
 import xarray as xr
 import glob
+import pandas as pd
 
 #------------------------------------------------------------------------------
 # Initialize simulation object
@@ -270,7 +271,10 @@ try:
         'txblend.output@gmail.com', oauth2_file='OAuth2.json'
     )
     yag.send(
-        to=['seyi.ajayi@twdb.texas.gov'],
+        to=['seyi.ajayi@twdb.texas.gov',
+            'alex.barth@twdb.texas.gov',
+            'kim.karimi@twdb.texas.gov',
+            ],
         subject='TEXAS BAYCAST | %s | %s' % (
             sim.time_now.strftime('%Y-%m-%d'), overall_status
         ),
