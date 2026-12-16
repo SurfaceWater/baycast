@@ -10,7 +10,7 @@ import numpy as np
 _parentdir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 _datadir = os.path.join(_parentdir, 'data')
 _simdir = os.path.join(_parentdir,'run270e')
-model_version = '1.3.1'
+model_version = '1.3.2'
 verbose = False
 schism_exe = 'pschism_Ferrari_EVAP_VL.cad100e5' # Compiled executable name for schism
 num_partitions = 50 # Number of partitions for parallel run

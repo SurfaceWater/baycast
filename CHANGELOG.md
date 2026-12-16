@@ -1,3 +1,20 @@
+# Version 1.3.2
+Minor update to improve SCHISM numerical stability and address tsunami-like instabilities in inland waters, based on recommendations from Dr. Jiabi Du.
+
+### Minor Changes:
+- Increased thetai from 0.6 to 1.0 to improve numerical stability and reduce spurious oscillations.
+- Reduced rmaxvel from 10.0 to 4.0 to help address unrealistic velocity-related behavior.
+- Both parameter changes were recommended by Dr. Jiabi Du to address tsunami-like numerical instabilities in inland waters.
+
+### Validation:
+- Completed a seven-day SCHISM simulation using identical forcing inputs, initial conditions, model grids, and executable as operational BAYCAST.
+- Successfully completed all 4,032 computational timesteps without reported fatal errors.
+- Verified all 36 standardized daily NetCDF products.
+- Compared water levels, currents, salinity, and temperature against operational BAYCAST. Overall differences were small, with some larger localized differences.
+
+### Update Author
+- Dr. Seyi Ajayi
+
 # Version 1.3.1
 Several minor updates
 
