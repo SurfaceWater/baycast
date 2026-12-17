@@ -168,7 +168,7 @@
 !-----------------------------------------------------------------------
 ! Implicitness factor (0.5<thetai<=1).
 !-----------------------------------------------------------------------
-  thetai = 0.6 
+  thetai = 1.0
 
 !-----------------------------------------------------------------------
 ! If WWM is used, set coupling/decoupling flag. Not used if USE_WWM is distabled in Makefile
@@ -393,7 +393,7 @@
 ! Max. horizontal velocity magnitude, used mainly to prevent problem in 
 ! bulk aerodynamic module
 !-----------------------------------------------------------------------
-  rmaxvel = 10.
+  rmaxvel = 4.0
 
 !-----------------------------------------------------------------------
 !  Following parameters control backtracking
