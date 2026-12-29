@@ -14,6 +14,14 @@ METRICS = {
     'GCOOS salinity': ('GCOOS salinity',),
 }
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS stations (
+    component TEXT, source TEXT, station TEXT, layer TEXT, lon REAL, lat REAL,
+    PRIMARY KEY(component, source, station, layer)
+);
+CREATE TABLE IF NOT EXISTS replayed (
+    component TEXT, source TEXT, station TEXT, layer TEXT, day TEXT, files TEXT,
+    PRIMARY KEY(component, source, station, layer, day)
+);
 CREATE TABLE IF NOT EXISTS matches (
     version TEXT, issue TEXT, component TEXT, source TEXT, station TEXT,
     layer TEXT, model_time TEXT, observation_time TEXT,
@@ -46,7 +54,9 @@ def capture(metadata, matched):
     elif component == 'NOAA water level':
         layer = 'water level'
     key = (component, str(metadata['source']), str(metadata['station_id']), layer)
-    return key, matched.copy()
+    frame = matched.copy()
+    frame.attrs['location'] = (metadata.get('x'), metadata.get('y'))
+    return key, frame
 
 
 def _rows(batches, version, issue, end):
@@ -134,6 +144,11 @@ def update(path, batches, issue_time, model_version):
     with closing(sqlite3.connect(path, timeout=30)) as db, db:
         db.executescript(SCHEMA)
         db.execute('BEGIN IMMEDIATE')
+        for key, frame in batches.items():
+            xy = frame.attrs.get('location', (None, None))
+            if all(pd.notna(value) for value in xy):
+                db.execute('INSERT OR REPLACE INTO stations VALUES (?,?,?,?,?,?)',
+                           (*key, *map(float, xy)))
         if pairs:
             # A partial retry must not remove a different provider's observations.
             streams = {p[:6] for p in pairs}
@@ -154,6 +169,6 @@ def update(path, batches, issue_time, model_version):
                                  db, params=(version, cutoff))
         yesterday = str((now.normalize() - pd.Timedelta(days=3)).date())
         previous = pd.read_sql_query(
-            'SELECT metric, station FROM scores WHERE version=? AND day=?',
+            "SELECT metric, station FROM scores WHERE version=? AND day=? AND issue NOT LIKE '!%'",
             db, params=(version, yesterday))
         return _summary(current, past, previous), current

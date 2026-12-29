@@ -155,3 +155,30 @@ Run individual tests:
 
 ```bash
 python tests/test_native_time_matching.py
+
+### Historical replay for existing and newly matched stations
+
+Run the updated daily driver first. It records coordinates and sensor identities
+in SQLite. Schedule the following **separate** command after each forecast using
+the same Python environment and BAYCAST_VALIDATION_ARCHIVE. Allow one worker
+at a time. Use the actual archive root if it differs from this example.
+
+```sh
+python -m baycast.backfill outputs/Best_Collection
+```
+
+The worker scans all earlier dated BAYCAST NetCDF files under that directory.
+Keep one authoritative product per type and day. It retrieves historical
+observations from the source APIs. Surface chemistry requires matching hydro
+files for wetness. Currents require depth averages or 3D hydro for a specific
+sensor depth. Missing data and incompatible versions cannot form a window.
+A first run can take a long time. Records commit per window and subsequent
+passes pick up new stations and files. Empty periods retry monthly and errors
+retry next run. Use --refresh to revisit completed windows after corrections.
+
+The worker adds scores to the same database. The next report uses only
+same-version history and gives live scores priority over reconstructed scores.
+Older versions remain available for analysis. Check station relocations,
+datum, depth, units and run type before enabling replay. Best_Collection
+can include hindcasts and does not measure forecast skill by lead time.
+Use a separate archive and database for each distinct verification regime.

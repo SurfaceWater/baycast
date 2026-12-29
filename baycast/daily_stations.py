@@ -86,6 +86,16 @@ def observations(source, sensor, start, end):
         yield variable, df.time[ok], df[value][ok], False
 
 
+def hourly(stamps, values, start, end):
+    obs = pd.Series(pd.to_numeric(values, errors='coerce').to_numpy(),
+                    index=pd.to_datetime(stamps, utc=True))
+    obs = obs[(obs.index >= start) & (obs.index < end)].dropna()
+    obs = obs[~obs.index.duplicated()]
+    obs = obs.groupby(obs.index.floor('h')).mean()
+    obs.index = pd.to_datetime(obs.index, utc=True).tz_localize(None)
+    return obs
+
+
 def validate(sim, source):
     end = pd.to_datetime(sim.time_now, utc=True).normalize()
     start = end - pd.Timedelta(days=2)
@@ -108,12 +118,7 @@ def validate(sim, source):
                     'included_operational_summary': False})
             for variable, stamps, values, provisional in feeds:
                 key = f'{source}:{sensor}:{variable}'
-                obs = pd.Series(pd.to_numeric(values, errors='coerce').to_numpy(),
-                                index=pd.to_datetime(stamps, utc=True))
-                obs = obs[(obs.index >= start) & (obs.index < end)].dropna()
-                obs = obs[~obs.index.duplicated()]
-                obs = obs.groupby(obs.index.floor('h')).mean()
-                obs.index = pd.to_datetime(obs.index, utc=True).tz_localize(None)
+                obs = hourly(stamps, values, start, end)
                 wet = np.asarray(sim.outputs['wse'][:, idx]) > sim.bathy[idx]
                 model = np.where(wet, sim.outputs[variable][:, idx, -1], np.nan)
                 pairs = sim.stats.match_observations_to_model_times(
