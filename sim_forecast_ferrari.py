@@ -75,44 +75,24 @@ except:
 # Validate model
 #------------------------------------------------------------------------------
 sim.load_outputs()
-validation_path = os.path.join(
-    sim._validation_dir,
-    'statistics_%s.csv' % sim.time_now.strftime('%Y%m%d'),
-)
-sim.stats = baycast.validation.Stats(validation_path)
-
-validation_results = {}
-validators = [
-    ('NOAA water level', sim.validate_wse_NOAA),
-    ('NOAA currents', sim.validate_currents_NOAA),
-    ('WDFT temperature', sim.validate_temperature_WDFT),
-    ('WDFT salinity', sim.validate_salinity_WDFT),
-]
-for component, validator in validators:
-    try:
-        validation_results[component] = validator()
-    except Exception as error:
-        print('%s validation failed with the following error:' % component)
-        print(error)
-        validation_results[component] = None
-
-historical_summary_path = os.path.join(
-    sim._validation_dir,
-    'historical_component_summary_native_time_v1.csv',
-)
-if os.path.exists(historical_summary_path):
-    historical_summary = pd.read_csv(historical_summary_path)
-else:
-    historical_summary = None
+validation_results = sim.validate()
+archive_path = sim.stats.archive_path
+archive_summary = sim.stats.archive_summary
+archive_error = sim.stats.archive_error
+if archive_summary is not None:
+    window_scores = sim.stats.window_scores
 
 validation_outputs = sim.stats.write_operational_outputs(
     validation_dir=sim._validation_dir,
     run_date=sim.time_now,
-    historical_summary=historical_summary,
+    archive_summary=archive_summary,
     run_metadata={
         'simulation_status': 'COMPLETE',
-        'validation_version': 'native-time-v1',
-        'historical_summary_path': historical_summary_path,
+        'validation_version': 'native-48h-v1' if archive_summary is not None else 'native-time-v1',
+        'archive_path': archive_path,
+        'archive_error': archive_error,
+        'model_version': baycast.__version__,
+        'issue_utc': sim.time_now,
         'validation_results': {
             component: ('failed' if station_ids is None else 'complete')
             for component, station_ids in validation_results.items()
@@ -129,20 +109,28 @@ try:
     import yagmail
 
     component_statuses = set(component_summary['status'].astype(str))
-    validation_failed = any(
+    validation_failed = archive_error is not None or any(
         station_ids is None for station_ids in validation_results.values()
     )
-    if validation_failed:
+    failures = station_results.get('status', pd.Series(dtype=str)).eq('failed').sum()
+    if validation_failed or failures:
         overall_status = 'RED'
         validation_status = 'PARTIAL'
-    elif component_statuses.intersection({'High', 'No data', 'No history'}):
+    elif component_statuses.intersection({'High', 'No data', 'No history', 'Short reference'}):
         overall_status = 'YELLOW'
         validation_status = 'COMPLETE WITH REVIEW ITEMS'
     else:
         overall_status = 'GREEN'
         validation_status = 'COMPLETE'
 
-    eligible = station_results.copy()
+    if archive_summary is not None:
+        eligible = window_scores[window_scores.metric == 'NOAA water level'].rename(
+            columns={'station': 'station_id', 'pairs': 'matched_count', 'r2': 'R2',
+                     'rmse': 'RMSE', 'metric': 'component'})
+    else:
+        eligible = station_results[station_results.get(
+            'component', pd.Series('', index=station_results.index)
+        ).eq('NOAA water level')].copy()
     included = eligible.get(
         'included_operational_summary',
         pd.Series(True, index=eligible.index),
@@ -164,20 +152,8 @@ try:
         best = eligible.loc[best_record_id]
         component = str(best.get('component', 'Unknown component'))
         station_id = str(best.get('station_id', best_record_id))
-        if component == 'NOAA currents':
-            rmse_value = pd.to_numeric(
-                pd.Series([best.get('speed_RMSE')]), errors='coerce'
-            ).iloc[0]
-            rmse_unit = 'm/s'
-        else:
-            rmse_value = pd.to_numeric(
-                pd.Series([best.get('RMSE')]), errors='coerce'
-            ).iloc[0]
-            rmse_unit = {
-                'NOAA water level': 'm',
-                'WDFT temperature': 'C',
-                'WDFT salinity': 'PSU',
-            }.get(component, '')
+        rmse_value = best.get('RMSE', np.nan)
+        rmse_unit = 'm'
         rmse_text = (
             'NA' if pd.isna(rmse_value)
             else '%.3f %s' % (rmse_value, rmse_unit)
@@ -212,10 +188,13 @@ try:
         'NOAA water level': 'm',
         'NOAA current speed': 'm/s',
         'NOAA vector-current error': 'm/s',
-        'WDFT temperature': 'C',
-        'WDFT salinity': 'PSU',
+        'GCOOS temperature': 'C',
+        'GCOOS salinity': 'PSU',
+        'USGS salinity': 'ppt (preliminary)',
     }
 
+    if archive_summary is not None:
+        contents[-1] = '  Sites | Pairs | RMSE | Prior median | Q1–Q3 | Prior dates UTC | Windows | Status'
     for row in component_summary.itertuples(index=False):
         unit = units.get(row.component, '')
         median_rmse = (
@@ -230,6 +209,17 @@ try:
             'NA' if pd.isna(row.historical_p75)
             else '%.3f %s' % (row.historical_p75, unit)
         )
+        if archive_summary is not None:
+            prior = ('%.3f %s' % (row.historical_median, unit)
+                     if row.historical_count else 'NA')
+            dates = (f'{row.reference_start} to {row.reference_end}'
+                     if row.historical_count else 'NA')
+            contents.extend([row.component,
+                f'  {row.active_stations} | {row.matched_pairs} | {median_rmse} | {prior} | '
+                f'{historical_p25}–{historical_p75} | {dates} | {row.historical_count} | {row.status}'])
+            if row.site_changes:
+                contents.append(f'  Sites vs previous day: {row.site_changes}')
+            continue
         contents.extend([
             row.component,
             '  %d | %d | %s | %s | %s | %s' % (
@@ -243,11 +233,22 @@ try:
         ])
 
     review_items = []
+    if failures:
+        review_items.append(f'{failures} station requests failed. See failure report.')
+    if station_results.get('provisional', pd.Series(dtype=bool)).eq(True).any():
+        review_items.append('USGS salinity includes provisional observations.')
+    if archive_error is not None:
+        review_items.append('Archive unavailable. Showing current run statistics without history.')
+    else:
+        end = pd.to_datetime(sim.time_now, utc=True).normalize()
+        contents.insert(3, 'Validation dates %s through %s UTC' % (
+            (end - pd.Timedelta(days=2)).date(), (end - pd.Timedelta(days=1)).date()))
+
     for component, station_ids in validation_results.items():
         if station_ids is None:
             review_items.append('%s validation failed.' % component)
     for row in component_summary.itertuples(index=False):
-        if row.status in {'High', 'No data', 'No history'}:
+        if row.status in {'High', 'No data', 'No history', 'Short reference'}:
             review_items.append('%s: %s.' % (row.component, row.status))
     if review_items:
         contents.extend(['', 'Review:'])

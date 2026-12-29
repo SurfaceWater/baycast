@@ -9,7 +9,7 @@ start=validation.index('    def build_component_summary')
 end=validation.index('    def save',start)
 summary=validation[start:end]
 assert 'USGS relative water level' not in summary
-assert "('WDFT temperature', 'RMSE')" in summary
+assert "('GCOOS temperature', 'RMSE')" in summary
 assert 'sim.validate_wse_USGS()' not in driver
 assert "'USGS relative water level': '30min'" not in validation[:validation.index('    def __init__')]
 assert 'def validate_wse_USGS' in validation

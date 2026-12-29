@@ -403,16 +403,29 @@ class Simulation(IO_GEOM, Visualization, Validation, SimModify):
         )
         self.stats = Stats(validation_path)
 
-        validators = [
-            ('NOAA water level', self.validate_wse_NOAA),
-            ('NOAA currents', self.validate_currents_NOAA),
-            ('WDFT temperature', self.validate_temperature_WDFT),
-            ('WDFT salinity', self.validate_salinity_WDFT),
-        ]
-        for component, validator in validators:
+        from . import daily_stations, validation_archive
+        validators = {
+            'NOAA water level': lambda: self.validate_wse_NOAA(**kwargs),
+            'NOAA currents': lambda: self.validate_currents_NOAA(**kwargs),
+            'GCOOS': lambda: daily_stations.validate(self, 'GCOOS'),
+            'USGS salinity': lambda: daily_stations.validate(self, 'USGS'),
+        }
+        results = {}
+        for component, validator in validators.items():
             try:
-                validator(**kwargs)
+                results[component] = validator()
             except Exception as error:
-                print('%s validation failed with the following error:' % component)
-                print(error)
-        return
+                print(f'{component} validation failed: {error}')
+                results[component] = None
+        self.stats.archive_path = os.environ.get(
+            'BAYCAST_VALIDATION_ARCHIVE',
+            os.path.join(self._parentdir, 'outputs', 'validation-history.sqlite3'))
+        self.stats.archive_error = None
+        self.stats.archive_summary = None
+        try:
+            self.stats.archive_summary, self.stats.window_scores = validation_archive.update(
+                self.stats.archive_path, self.stats.archive_batches, self.time_now, config.model_version)
+        except Exception as error:
+            self.stats.archive_error = str(error)
+            print('Validation archive update failed', error)
+        return results

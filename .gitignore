@@ -181,4 +181,5 @@ outputs/*.npz
 data/OBS/*.csv
 data/NWM/*.csv
 */bctides.in
+outputs/validation-history.sqlite3*
 */param.nml

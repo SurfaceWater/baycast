@@ -18,8 +18,8 @@ assert "'parameter_code': 'water_temperature'" in block
 assert "'component': 'WDFT temperature'" in block
 assert 'match_observations_to_model_times' in block
 assert 'self.validate_wse_USGS(**kwargs)' not in simulation
-assert "('WDFT temperature', self.validate_temperature_WDFT)" in simulation
-assert 'sim.validate_wse_USGS()' not in forecast
-assert "('WDFT temperature', sim.validate_temperature_WDFT)" in forecast
-assert "('WDFT salinity', sim.validate_salinity_WDFT)" in forecast
-print('PASS: WDFT temperature validation uses surface temperature and runs operationally')
+assert 'validate_temperature_WDFT' not in simulation + forecast
+assert 'validate_salinity_WDFT' not in simulation + forecast
+assert 'validation_results = sim.validate()' in forecast
+assert 'daily_stations.validate' in simulation
+print('PASS: WDFT remains available manually only')

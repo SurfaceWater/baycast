@@ -51,7 +51,24 @@ Checks:
 - speed_RMSE calculations
 - vector_RMSE calculations
 
-## WDFT Validation
+## Daily station discovery and history
+
+Run `python tests/test_daily_stations.py` for offline catalog changes, quality flags,
+co-located sites, provisional salinity and an outage. Run
+`python tests/test_validation_archive.py` for retries, eligibility and history.
+The forecast job calls Simulation.validate() once per run. It keeps NOAA levels and
+currents, discovers supported GCOOS surface feeds and checks USGS 00480 separately.
+Confirm sensor depth, salinity units and shoreline connectivity before rollout.
+The 500 m wet-node screen alone cannot detect barriers.
+
+Set BAYCAST_VALIDATION_ARCHIVE to a persistent, writable SQLite path outside
+dated run directories. The default is outputs/validation-history.sqlite3.
+Use a separate path for replay. Each issue stores two complete UTC days of
+matches. A score requires six pairs. Prior windows must end before this window,
+match the model and validation version and cover at least half the active sites.
+Ratings start at 30 qualifying windows. Older pilot data are not loaded automatically.
+
+## Manual WDFT validation
 
 ### test_wdft_temperature_source.py
 Verifies WDFT temperature retrieval configuration.
@@ -63,13 +80,13 @@ Checks:
 - Temperature download implementation
 
 ### test_wdft_temperature_validation.py
-Verifies operational WDFT temperature validation.
+Verifies manual WDFT temperature validation.
 
 Checks:
 - Surface-layer temperature extraction
 - Native-time matching
 - Temperature metadata
-- Operational validation integration
+- Exclusion from daily validation
 
 ### test_wdft_salinity_native_time.py
 Verifies WDFT salinity validation uses native-time matching.
