@@ -187,7 +187,7 @@ class _NOAA(DataSource):
         lat, lon = st.lat_lon['lat'], st.lat_lon['lon']
         sensor_depth = np.nan # initialize
         
-        df = pd.read_csv(os.path.join(config._parentdir,'currents_angles.csv'))
+        df = pd.read_csv(os.path.join(config._datadir,'currents_angles.csv'))
         try:
             df = df[df['ID']==ID]
             if df['orientation'].values[0] == 'side':
