@@ -614,6 +614,7 @@ class Stats():
         """
         self.df = pd.DataFrame()
         self.df.index.name = 'ID'
+        self.archive_batches = {}
         if save_path is None:
             self.save_path = 'statistics.csv'
         else:
@@ -666,8 +667,9 @@ class Stats():
             ('NOAA water level', 'RMSE'),
             ('NOAA current speed', 'speed_RMSE'),
             ('NOAA vector-current error', 'vector_RMSE'),
-            ('WDFT temperature', 'RMSE'),
-            ('WDFT salinity', 'RMSE'),
+            ('GCOOS temperature', 'RMSE'),
+            ('GCOOS salinity', 'RMSE'),
+            ('USGS salinity', 'RMSE'),
         ]
         rows = []
         for output_component, metric_column in component_definitions:
@@ -736,6 +738,7 @@ class Stats():
         historical_summary=None,
         run_metadata=None,
         minimum_history=6,
+        archive_summary=None,
     ):
         """Write compact operational validation products to one directory."""
         import json
@@ -766,10 +769,12 @@ class Stats():
         station_results.index.name = 'record_id'
         station_results.to_csv(paths['station_results'])
 
-        component_summary = self.build_component_summary(
-            historical_summary=historical_summary,
-            minimum_history=minimum_history,
-        )
+        component_summary = archive_summary
+        if component_summary is None:
+            component_summary = self.build_component_summary(
+                historical_summary=historical_summary,
+                minimum_history=minimum_history,
+            )
         component_summary.to_csv(paths['component_summary'], index=False)
 
         status = station_results.get(
@@ -1170,6 +1175,12 @@ class Stats():
         Compute the existing scalar metrics and preserve basic match
         coverage information for the station or sensor record.
         """
+        if ID in self.df.index and 'observation_time' in obs_vs_mod:
+            from .validation_archive import capture
+            batch = capture(self.df.loc[ID].to_dict(), obs_vs_mod)
+            if batch is not None:
+                key, frame = batch
+                self.archive_batches[key] = frame
         self.calculate_match_metadata(ID, obs_vs_mod)
         self.calculate_bias(ID, obs_vs_mod)
         self.calculate_MAE(ID, obs_vs_mod)
