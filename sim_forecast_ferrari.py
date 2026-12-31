@@ -108,19 +108,21 @@ station_results = validation_outputs['station_results']
 try:
     import yagmail
 
+    # Determine validation completion without color-coded ratings.
     component_statuses = set(component_summary['status'].astype(str))
-    validation_failed = archive_error is not None or any(
-        station_ids is None for station_ids in validation_results.values()
+
+    failures = station_results.get(
+        'status', pd.Series(dtype=str)
+    ).eq('failed').sum()
+
+    validation_failed = any(
+        station_ids is None
+        for station_ids in validation_results.values()
     )
-    failures = station_results.get('status', pd.Series(dtype=str)).eq('failed').sum()
-    if validation_failed or failures:
-        overall_status = 'RED'
+
+    if validation_failed or failures or archive_error is not None:
         validation_status = 'PARTIAL'
-    elif component_statuses.intersection({'High', 'No data', 'No history', 'Short reference'}):
-        overall_status = 'YELLOW'
-        validation_status = 'COMPLETE WITH REVIEW ITEMS'
     else:
-        overall_status = 'GREEN'
         validation_status = 'COMPLETE'
 
     if archive_summary is not None:
@@ -170,7 +172,7 @@ try:
         )
 
     contents = [
-        'BAYCAST VALIDATION: %s' % overall_status,
+        'BAYCAST DAILY VALIDATION',
         'Run: %s' % sim.time_now.strftime('%Y-%m-%d'),
         'Model window: %s to %s UTC' % (
             pd.to_datetime(sim.time_start).strftime('%Y-%m-%d %H:%M'),
@@ -276,8 +278,8 @@ try:
             'alex.barth@twdb.texas.gov',
             'kim.karimi@twdb.texas.gov',
             ],
-        subject='TEXAS BAYCAST | %s | %s' % (
-            sim.time_now.strftime('%Y-%m-%d'), overall_status
+        subject='TEXAS BAYCAST | Daily Validation | %s' % (
+            sim.time_now.strftime('%Y-%m-%d')
         ),
         contents='\n'.join(contents),
         attachments=attachments,
